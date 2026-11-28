@@ -21,3 +21,13 @@ echo 'SCRIPT="clickbench"' >> params
 
 cp params.orig params
 echo "clickbench-pair: load + query finished"
+
+# runset/benchwarmer historically exited 0 on some aborts; confirm cells landed.
+. ./config
+. ./params
+RESULTPSQL="psql -h ${RESULTHOST} -U ${RESULTUSER} -p ${RESULTPORT} -d ${RESULTDB}"
+ROWCOUNT=$($RESULTPSQL -Atc "SELECT count(*) FROM tests WHERE server='${SERVERNAME}' AND set=(SELECT max(set) FROM testset WHERE server='${SERVERNAME}') AND script LIKE 'clickbench%' AND end_time IS NOT NULL AND tps > 0")
+if [ "${ROWCOUNT:-0}" -lt 2 ]; then
+  echo "error: expected finished clickbench-load + clickbench cells; got ${ROWCOUNT:-0}" >&2
+  exit 1
+fi

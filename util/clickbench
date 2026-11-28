@@ -14,15 +14,20 @@
 #            (stresses max_parallel_workers_per_gather)
 #   run    — load then query (one-shot; prefer split cells for studies)
 #
-# benchwarmer as BENCHBIN: SCRIPT=clickbench-load → load; SCRIPT=clickbench → query.
+# benchwarmer as BENCHBIN:
+#   SCRIPT=clickbench-load → load
+#   SCRIPT=clickbench       → all 43 queries
+#   SCRIPT=cb-N             → query N only (1-based; hot face cells)
 #
 # Usage:
 #   util/clickbench install|fetch|load|query|run
+#   util/clickbench query 33          # one query to stdout (manual)
 #
 # Env overrides:
 #   CLICKBENCH_DIR      default $HOME/sources/clickbench
 #   CLICKBENCH_COMMIT   default pinned SHA below
-#   CLICKBENCH_TRIES    query repeats (default 3)
+#   CLICKBENCH_TRIES    timed repeats (default 3) → [t1,t2,t3],
+#   CLICKBENCH_WARMUPS  untimed runs before timing (default 0; cb-* uses 1)
 #   TESTHOST TESTPORT TESTUSER TESTDB  — or source ./config from repo cwd
 
 set -euo pipefail
@@ -39,13 +44,16 @@ HITS_URL="https://datasets.clickhouse.com/hits_compatible/hits.tsv.gz"
 
 usage() {
   cat <<EOF
-Usage: $0 {install|fetch|load|query|run}
+Usage: $0 {install|fetch|load|query [N]|run}
 
-  install  Fetch postgresql/create.sql and queries.sql into CLICKBENCH_DIR
-  fetch    Download and decompress hits.tsv into CLICKBENCH_DIR
-  load     Drop/create TESTDB, COPY hits, VACUUM ANALYZE (own tests row)
-  query    Run 43 queries × tries on existing hits (own tests row)
-  run      load then query (one-shot; studies should split)
+  install   Fetch postgresql/create.sql and queries.sql into CLICKBENCH_DIR
+  fetch     Download and decompress hits.tsv into CLICKBENCH_DIR
+  load      Drop/create TESTDB, COPY hits, VACUUM ANALYZE (own tests row)
+  query     Run all 43 queries × tries on existing hits
+  query N   Run ClickBench query N only (1-based)
+  run       load then query (one-shot; studies should split)
+
+Per-query pgbent cells use SCRIPT=cb-N (tests/cb-N.sql stub + this BENCHBIN).
 
 CLICKBENCH_DIR=${CLICKBENCH_DIR}
 CLICKBENCH_COMMIT=${CLICKBENCH_COMMIT}
@@ -246,13 +254,53 @@ EOF
   echo "load ok" >&2
 }
 
+# Print one ClickBench timing line for $sql (warmups then TRIES timed).
+time_query_line() {
+  local sql=$1
+  local warmups=${2:-0}
+  local t i times
+  for i in $(seq 1 "$warmups"); do
+    psql_time_seconds "$sql" >/dev/null
+  done
+  times=()
+  for i in $(seq 1 "$CLICKBENCH_TRIES"); do
+    t=$(psql_time_seconds "$sql")
+    times+=("$t")
+  done
+  printf '['
+  for i in "${!times[@]}"; do
+    if [ "$i" -gt 0 ]; then printf ', '; fi
+    printf '%s' "${times[$i]}"
+  done
+  printf '],\n'
+}
+
+# Return 1-based SQL text for query N from queries.sql (non-empty lines).
+query_sql_n() {
+  local n=$1
+  local queries="$CLICKBENCH_DIR/queries.sql"
+  local line qn=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    qn=$((qn + 1))
+    if [ "$qn" -eq "$n" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+  done <"$queries"
+  echo "error: query $n not found in $queries (have $qn non-empty lines)" >&2
+  return 1
+}
+
 cmd_query() {
   need_cmd psql
   need_cmd awk
   load_pg_config
   require_sources 1
 
+  local only=${1:-}
   local queries="$CLICKBENCH_DIR/queries.sql"
+  local warmups=${CLICKBENCH_WARMUPS:-0}
 
   echo "ClickBench query: db=${TESTDB} host=${TESTHOST} dir=${CLICKBENCH_DIR}" >&2
   echo "commit $(cat "$CLICKBENCH_DIR/COMMIT" 2>/dev/null || echo unknown)" >&2
@@ -262,23 +310,26 @@ cmd_query() {
     exit 1
   fi
 
+  if [ -n "$only" ]; then
+    if ! [[ "$only" =~ ^[0-9]+$ ]] || [ "$only" -lt 1 ]; then
+      echo "error: query number must be a positive integer, got: $only" >&2
+      exit 1
+    fi
+    local sql
+    sql=$(query_sql_n "$only")
+    echo "ClickBench single query Q${only} (warmups=${warmups} tries=${CLICKBENCH_TRIES})" >&2
+    time_query_line "$sql" "$warmups"
+    echo "query ok (Q${only} × ${CLICKBENCH_TRIES} tries, ${warmups} warmups)" >&2
+    return 0
+  fi
+
   local qn=0
-  local line sql t i times
+  local line sql
   while IFS= read -r line || [ -n "$line" ]; do
     [ -z "$line" ] && continue
     sql=$line
     qn=$((qn + 1))
-    times=()
-    for i in $(seq 1 "$CLICKBENCH_TRIES"); do
-      t=$(psql_time_seconds "$sql")
-      times+=("$t")
-    done
-    printf '['
-    for i in "${!times[@]}"; do
-      if [ "$i" -gt 0 ]; then printf ', '; fi
-      printf '%s' "${times[$i]}"
-    done
-    printf '],\n'
+    time_query_line "$sql" "$warmups"
   done <"$queries"
 
   echo "query ok (${qn} queries × ${CLICKBENCH_TRIES} tries)" >&2
@@ -296,6 +347,11 @@ benchwarmer_phase() {
   case "${SCRIPT:-}" in
     clickbench-load*) cmd_load ;;
     clickbench-all*|clickbench-run*) cmd_run ;;
+    cb-[0-9]|cb-[0-9][0-9]|cb-[0-9][0-9][0-9])
+      # Per-query hot cell: one warmup by default, then timed tries.
+      CLICKBENCH_WARMUPS="${CLICKBENCH_WARMUPS:-1}"
+      cmd_query "${SCRIPT#cb-}"
+      ;;
     clickbench*) cmd_query ;;
     *)
       # No SCRIPT yet (manual CLI with stray args) — full run.
@@ -310,7 +366,10 @@ main() {
     install) cmd_install ;;
     fetch) cmd_fetch ;;
     load) cmd_load ;;
-    query) cmd_query ;;
+    query)
+      shift
+      cmd_query "${1:-}"
+      ;;
     run) cmd_run ;;
     -h|--help|help) usage; exit 0 ;;
     "" )

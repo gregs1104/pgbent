@@ -1134,6 +1134,7 @@ Aim for **at least three finished runs** on a given config before judging the re
 | OSM planet load (loop) | `wl/osm-import`, then `nohup util/repeat-gis &` | `osm2pgsql%` |
 | OSM one-shot | `util/newgis` (if needed), then `nohup ./runset &` — not `repeat-gis` + `complete` | `osm2pgsql%` |
 | ClickBench | `wl/clickbench`, then `wl/clickbench-pair` (or per-phase `./runset`) | `clickbench-load` / `clickbench` |
+| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`) | `cb-1` … `cb-43` |
 | pgbench SELECT grid | `wl/select-grid && ./runset` | `select` |
 | pgbench init (build time) | Recorded automatically by `runset` before each scale when `NEWINIT=1` | `:-i%` |
 | Single point | `./benchwarmer <clients>` | as configured |
@@ -1168,16 +1169,24 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
      `max_parallel_maintenance_workers` (and indexes if using an indexed face).
    - **`clickbench`** — queries only on existing `hits`; emit 43×
      `[t1, t2, t3],`. Stresses `max_parallel_workers_per_gather`.
+   - **`cb-N`** — one query as its own tests row (`tests/cb-N.sql` stub;
+     BENCHBIN runs line N from `queries.sql`). Default one untimed warmup
+     then timed tries — hot face ladder / work_mem grids. Driver:
+     `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35).
    - CLI `run` still does both for smoke; **studies use the split**.
    - Driver: `wl/clickbench` prepares sources + `newset`; `wl/clickbench-pair`
      runs load then query in the same set (like `NEWINIT=1` then SELECT).
 5. **`util/results-parse`** (renamed from `pgbench-init-parse`; old name is a
    shim). Path keyed on `script` prefix (`clickbench*`) → JSON
    (`load_time` / `data_size` and/or `queries` + `query_count` +
-   `hot_geomean` / `hot_max`). **`tps`:** load = MB/s (`data_size`/`load_time`);
-   query = `round(1000 / hot_geomean)` where hot is `min(try2,try3)` per
-   query (absolute higher-is-better take on ClickBench’s hot geomean).
-   Query **`max_latency`** = `hot_max` (worst hot time, seconds).
+   `hot_geomean` / `hot_max` / `cb_h4` / `cb_h8`). **`tps`:** load = MB/s
+   (`data_size`/`load_time`); query = `round(1000 / hot_geomean)` where hot
+   is `min(try2,try3)` per query (full suite). Query **`max_latency`** =
+   `hot_max` (worst hot time, seconds). **Hard-parts CPU times** (OSM
+   hard-phase sum analogue; fixed query IDs, not re-thresholded; lower
+   better, same size band as OSM `index_kips`): **`cb_h4`** = `sum(hot)` on
+   Q19/Q33/Q34/Q35 (everywhere ≥~40s; primary PG CPU comparison); **`cb_h8`**
+   adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs).
 6. **Incomplete-run gate in `benchwarmer`.** `clickbench-load*` needs
    `Load time:`; other `clickbench*` needs a timing-array line. OSM still
    needs `osm2pgsql took … overall`.

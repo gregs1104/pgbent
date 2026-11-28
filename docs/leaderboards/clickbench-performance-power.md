@@ -8,81 +8,68 @@ nav_order: 3
 
 # ClickBench Leaders: Performance vs. Power
 
-Totals and phase breakdown behind ClickBench runs on the pgbent farm. Query **score** is the absolute higher-is-better take on ClickBench’s hot geometric mean: `round(1000 / geomean(min(try2, try3)))` across the 43 queries. Load **tps** is MB/s from `data_size / load_time`. Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
+Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces with `work_mem=16GB`. Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; PG CPU comparison pin, same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (runs `reports/clickbench-leaderboard.sql`; load disk + query runnable traces).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (runs `reports/clickbench-faces-hot.sql`).
 
 <!-- clickbench-leaderboard:begin -->
 
-Starter board from **court** (NVIDIA P4242, 119 GB, Samsung MZAL), PostgreSQL **19.0**, set **33** — ClickBench. Best finished **query** cell by score (**149** = `1000 / geomean(hot)`), paired with the **load** sibling in the same set. Package watts are the owned 1-second collectors (`PkgWatt` / Darwin / Spark `soc_pkg_power2_input`).
+Face hot times on **court** / **twilight** / **abbey** (`work_mem=16GB`, **court** set 35 · **twilight** set 156 · **abbey** set 26). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35 everywhere ≥~40s; plus Q6/13/14/15 for Mac-only 100s+ cliffs).
 
-**Totals**
+**Suite**
 
-| cpu | mem_gb | disk | ver | set | score | cold_score | hot_geomean | max_hot | load_mbs | load_s | data_gb | avg_pkg_q | max_pkg_q | kj_q |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| NVIDIA P4242 | 119 | Samsung MZAL | 19.0 | 33 | 149 | 143 | 6.721 | 126.609 | 198 | 347 | 67.1 | 41.4 | 86 | 74.9 |
+| server | set | hot_geomean | cb_h4 | cb_h8 | score |
+| --- | --- | --- | --- | --- | --- |
+| court | 35 | 6.716 | 257.8 | 322.4 | 149 |
+| twilight | 156 | 7.063 | 286.7 | 349.0 | 142 |
+| abbey | 26 | 8.219 | 371.8 | 957.6 | 122 |
 
-**Phase breakdown**
+**Hot by query** (seconds)
 
-| phase | test | tps | meaning | wall_s | avg_pkg | max_pkg | kj | detail |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| load | 332 | 198 | MB/s | 350 | 21.6 | 26.7 | 7.6 | load_time 347s, data 67.1 GB |
-| query | 333 | 149 | 1000/geomean(hot) | 1,811 | 41.4 | 86 | 74.9 | hot_geomean 6.721s, cold_geomean 7s, queries 43 |
-
-**Load disk** — minute buckets of the owned 1-second iostat collectors on the COPY/`VACUUM` cell. Average is what a minute-grained sample would report; Maximum is the peak 1-second reading in that minute. Disk is combined read+write on data volume `nvme0n1`.
-
-![ClickBench load disk average vs 1-second maximum]({{ '/images/clickbench-leaderboard-load-disk.png' | relative_url }})
-
-**Query parallelism** — minute buckets of vmstat **`r`** (runnable processes) on the 43-query cell. That is the owned second-grain stand-in for system load average on this farm (we do not yet store `/proc/loadavg`); it is the familiar signal for whether gather workers are filling the machine.
-
-![ClickBench query runnable average vs 1-second maximum]({{ '/images/clickbench-leaderboard-query-runnable.png' | relative_url }})
-
-**Query runs** (seconds; **cold** = try1, **hot** = min(try2, try3))
-
-| q | cold | try2 | try3 | hot |
-| --- | --- | --- | --- | --- |
-| 1 | 4.966 | 1.94 | 1.941 | 1.94 |
-| 2 | 2.837 | 2.813 | 2.735 | 2.735 |
-| 3 | 2.822 | 2.854 | 2.757 | 2.757 |
-| 4 | 2.845 | 2.551 | 2.488 | 2.488 |
-| 5 | 9.084 | 9.231 | 9.024 | 9.024 |
-| 6 | 23.764 | 21.799 | 25.112 | 21.799 |
-| 7 | 2.471 | 2.534 | 2.455 | 2.455 |
-| 8 | 2.79 | 2.702 | 2.682 | 2.682 |
-| 9 | 15.017 | 14.285 | 14.225 | 14.225 |
-| 10 | 16.889 | 16.084 | 16.098 | 16.084 |
-| 11 | 3.526 | 3.502 | 3.68 | 3.502 |
-| 12 | 3.69 | 3.789 | 3.819 | 3.789 |
-| 13 | 12.704 | 12.889 | 12.924 | 12.889 |
-| 14 | 16.084 | 16.75 | 15.787 | 15.787 |
-| 15 | 13.03 | 14.022 | 13.178 | 13.178 |
-| 16 | 7.206 | 7.084 | 7.177 | 7.084 |
-| 17 | 31.512 | 30.338 | 31.447 | 30.338 |
-| 18 | 5.036 | 5.21 | 5.098 | 5.098 |
-| 19 | 56.131 | 60.286 | 56.214 | 56.214 |
-| 20 | 2.672 | 2.507 | 2.498 | 2.498 |
-| 21 | 3.182 | 3.238 | 3.127 | 3.127 |
-| 22 | 3.441 | 3.423 | 3.584 | 3.423 |
-| 23 | 3.459 | 3.431 | 3.61 | 3.431 |
-| 24 | 3.31 | 3.384 | 3.307 | 3.307 |
-| 25 | 2.818 | 2.846 | 2.826 | 2.826 |
-| 26 | 2.899 | 2.876 | 2.85 | 2.85 |
-| 27 | 2.85 | 2.853 | 2.971 | 2.853 |
-| 28 | 4.204 | 4.267 | 4.269 | 4.267 |
-| 29 | 35.992 | 35.918 | 35.931 | 35.918 |
-| 30 | 7.924 | 8.064 | 7.93 | 7.93 |
-| 31 | 17.908 | 19.386 | 18.851 | 18.851 |
-| 32 | 6.776 | 6.949 | 6.646 | 6.646 |
-| 33 | 126.199 | 131.879 | 126.609 | 126.609 |
-| 34 | 58.289 | 55.721 | 56.334 | 55.721 |
-| 35 | 56.727 | 57.459 | 56.132 | 56.132 |
-| 36 | 6.682 | 6.751 | 6.679 | 6.679 |
-| 37 | 3.997 | 4.171 | 3.836 | 3.836 |
-| 38 | 3.473 | 3.369 | 3.299 | 3.299 |
-| 39 | 3.08 | 3.124 | 3.088 | 3.088 |
-| 40 | 3.945 | 4.131 | 4.003 | 4.003 |
-| 41 | 3.769 | 3.722 | 3.435 | 3.435 |
-| 42 | 3.509 | 3.547 | 3.592 | 3.547 |
-| 43 | 3.255 | 3.07 | 3.011 | 3.011 |
+| q | court | twilight | abbey |
+| --- | --- | --- | --- |
+| 1 | 1.893 | 2.175 | 1.702 |
+| 2 | 2.596 | 2.823 | 2.338 |
+| 3 | 2.684 | 2.8 | 2.372 |
+| 4 | 2.488 | 2.613 | 1.97 |
+| 5 | 9.13 | 8.043 | 7.701 |
+| 6 | 23.539 | 19.849 | 177.0 |
+| 7 | 2.427 | 2.549 | 2.007 |
+| 8 | 2.604 | 2.736 | 2.288 |
+| 9 | 13.873 | 13.299 | 11.171 |
+| 10 | 15.631 | 15.058 | 12.928 |
+| 11 | 3.38 | 3.596 | 3.155 |
+| 12 | 3.562 | 3.972 | 3.396 |
+| 13 | 12.686 | 13.023 | 123.9 |
+| 14 | 15.399 | 15.95 | 160.2 |
+| 15 | 13.036 | 13.5 | 124.7 |
+| 16 | 7.079 | 7.232 | 6.137 |
+| 17 | 28.8 | 28.863 | 23.533 |
+| 18 | 5.064 | 5.649 | 4.972 |
+| 19 | 49.584 | 49.606 | 39.687 |
+| 20 | 2.389 | 2.48 | 2.009 |
+| 21 | 3.105 | 3.206 | 2.779 |
+| 22 | 3.448 | 3.687 | 3.113 |
+| 23 | 3.398 | 4.061 | 3.266 |
+| 24 | 3.153 | 3.207 | 2.775 |
+| 25 | 2.696 | 2.811 | 2.463 |
+| 26 | 2.627 | 2.855 | 3.318 |
+| 27 | 2.735 | 2.853 | 2.432 |
+| 28 | 4.13 | 4.12 | 5.703 |
+| 29 | 35.912 | 42.992 | 55.802 |
+| 30 | 8.064 | 9.617 | 6.234 |
+| 31 | 19.701 | 18.65 | 17.323 |
+| 32 | 22.77 | 21.566 | 18.997 |
+| 33 | 97.222 | 88.331 | 61.652 |
+| 34 | 55.252 | 72.154 | 135.8 |
+| 35 | 55.724 | 76.576 | 134.6 |
+| 36 | 6.62 | 6.962 | 6.217 |
+| 37 | 3.756 | 4.072 | 4.837 |
+| 38 | 3.119 | 3.243 | 4.141 |
+| 39 | 2.811 | 3.006 | 2.673 |
+| 40 | 3.764 | 4.205 | 4.993 |
+| 41 | 3.545 | 3.698 | 4.079 |
+| 42 | 3.419 | 3.61 | 3.997 |
+| 43 | 2.857 | 3.009 | 2.742 |
 
 <!-- clickbench-leaderboard:end -->

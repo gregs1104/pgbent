@@ -7,11 +7,14 @@
 # and parallel-worker studies can target each phase.
 #   SCRIPT=clickbench-load  — COPY + VACUUM (maintenance workers)
 #   SCRIPT=clickbench       — 43 queries (gather workers)
+#   SCRIPT=cb-N             — one query as its own hot test (see wl/clickbench-faces)
 #
 # Prepare:
 #   wl/clickbench
 # Then either one-shot pair:
 #   wl/clickbench-pair
+# or per-query faces (after load):
+#   wl/clickbench-faces
 # or flip SCRIPT in params and ./runset per phase.
 
 . ./config

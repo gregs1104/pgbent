@@ -195,26 +195,39 @@ fi
 
 # psql statements for the test database and the result database
 TESTPSQL="psql $TESTHOSTPARAM -U $TESTUSER -p $TESTPORT -d $TESTDB"
+MAINTPSQL="psql $TESTHOSTPARAM -U $TESTUSER -p $TESTPORT -d postgres"
 RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
 echo Running tests using:  $TESTPSQL
 echo Storing results using:  $RESULTPSQL
 
+# External BENCHBIN loads (ClickBench) create TESTDB themselves. Probe first
+# so a missing DB does not leave empty strings for bigint columns on INSERT.
+TESTDB_READY=1
+if ! $TESTPSQL -Atc "SELECT 1" >/dev/null 2>&1; then
+  TESTDB_READY=0
+  echo "TESTDB $TESTDB not reachable yet (workload will create it)"
+fi
+
 # See if this database has all the standard pgbench tables in it
-PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('pgbench_history','pgbench_tellers','pgbench_accounts','pgbench_branches')"`
-if [ "$PGCOUNT" -eq 4 ] ; then
-  TABLEPREFIX="pgbench_"
-  PGBENCH_TABLES=1
-  echo Found standard pgbench tables with prefix=$TABLEPREFIX
-else
-  TABLEPREFIX=""
-  PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('history','tellers','accounts','branches')"`
+PGBENCH_TABLES=0
+TABLEPREFIX=""
+if [ "$TESTDB_READY" -eq 1 ] ; then
+  PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('pgbench_history','pgbench_tellers','pgbench_accounts','pgbench_branches')"`
   if [ "$PGCOUNT" -eq 4 ] ; then
-    echo Found standard pgbench tables with prefix=$TABLEPREFIX
+    TABLEPREFIX="pgbench_"
     PGBENCH_TABLES=1
+    echo Found standard pgbench tables with prefix=$TABLEPREFIX
   else
-    echo Did not find standard pgbench tables
-    PGBENCH_TABLES=0
+    PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('history','tellers','accounts','branches')"`
+    if [ "$PGCOUNT" -eq 4 ] ; then
+      echo Found standard pgbench tables with prefix=$TABLEPREFIX
+      PGBENCH_TABLES=1
+    else
+      echo Did not find standard pgbench tables
+    fi
   fi
+else
+  echo Skipping pgbench table probe — TESTDB not ready
 fi
 
 # Determine database scale.  Allow overriding it in the config file.
@@ -248,9 +261,14 @@ fi
 # because current workflows for using this tool won't have set the category yet.
 # If that changes this will be necessary too.
 
-# Version of Server
-SERVER_VERSION=`$TESTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
-VERSION_TEXT=`$TESTPSQL -Atc "select version();"`
+# Version of Server (postgres DB if TESTDB does not exist yet)
+if [ "$TESTDB_READY" -eq 1 ] ; then
+  SERVER_VERSION=`$TESTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
+  VERSION_TEXT=`$TESTPSQL -Atc "select version();"`
+else
+  SERVER_VERSION=`$MAINTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
+  VERSION_TEXT=`$MAINTPSQL -Atc "select version();"`
+fi
 
 # Platform uname that is running the test code.
 # This might not be the same as the server uname.  This is only used
@@ -308,34 +326,47 @@ if [ "$SKIPINIT" -ne "1" ]; then
 fi
 
 # Create the tests record
-DBSIZE=`$TESTPSQL -A -t -c "select pg_database_size(current_database())"`
+if [ "$TESTDB_READY" -eq 1 ] ; then
+  DBSIZE=`$TESTPSQL -A -t -c "select pg_database_size(current_database())"`
+else
+  DBSIZE=0
+fi
+# Failed probes leave empty strings; bigint columns reject ''.
+if [ -z "$DBSIZE" ] ; then
+  DBSIZE=0
+fi
 # -q drops the INSERT 0 1 tag; -t alone still prints it and the next
 # statement then tries to use "3115\nINSERT 0 1" as the test integer.
 TEST=`$RESULTPSQL -A -t -q -c "INSERT INTO tests (server,server_version,script,clients,workers,set,scale,dbsize,rate_limit,client_limit,multi,conn_method) VALUES('$SERVERNAME','$VERSION_TEXT','$SCRIPT','$CLIENTS','$NUM_WORKERS','$SET','$SCALE','$DBSIZE',$RATE, $CLIENT_LIMIT,$MULTI,'$CONNMETHOD') RETURNING test"`
 if [ "$?" -ne "0" ] || [ -z "$TEST" ]; then
   echo ERROR: INSERT INTO tests failed or returned no test number. Aborting.
   echo Do not fall back to max\(test\) — that reuses the last finished cell after a crash.
-  exit
+  exit 1
 fi
 if ! [[ "$TEST" =~ ^[0-9]+$ ]]; then
   echo ERROR: INSERT RETURNING was not a test integer: \"$TEST\"
   echo psql command tags leaking into TEST will corrupt later inserts.
-  exit
+  exit 1
 fi
 
-# Grab starting values for statistics
-get_bgwriter
+# Grab starting values for statistics (skip when workload still creating TESTDB)
+if [ "$TESTDB_READY" -eq 1 ] ; then
+  get_bgwriter
 
-if [ "$SERVER_VERSION" -ge "100000" ]; then
-START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_wal_lsn()"`
+  if [ "$SERVER_VERSION" -ge "100000" ]; then
+    START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_wal_lsn()"`
+  else
+    START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
+  fi
+
+  $RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync')"
+
+  $TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
+  $TESTPSQL -c 'SELECT pg_stat_statements_reset()' >> /dev/null 2>&1
 else
-START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
+  START_WAL=""
+  echo "Skipping start-of-test DB stats — TESTDB not ready yet"
 fi
-
-$RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync')"
-
-$TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
-$TESTPSQL -c 'SELECT pg_stat_statements_reset()' >> /dev/null 2>&1
 
 # Tack on multiplier to rate option set
 if [[ "$MULTI" -ge "0" ]] ; then
@@ -426,8 +457,9 @@ if [[ "$SCRIPT" == osm* ]] && ! grep -a -q 'osm2pgsql took .* overall' results.t
 elif [[ "$SCRIPT" == clickbench-load* ]] && ! grep -a -q '^Load time:' results.txt ; then
   OSM_DONE=0
   echo "ClickBench load did not finish; leaving end_time and artifacts on test ${TEST} unchanged"
-elif [[ "$SCRIPT" == clickbench* && "$SCRIPT" != clickbench-load* ]] && ! grep -a -qE '^\[.*,.*,.*\],' results.txt ; then
-  # query (or legacy combined run): need at least one timing array line.
+elif [[ ( "$SCRIPT" == clickbench* && "$SCRIPT" != clickbench-load* ) || "$SCRIPT" == cb-* ]] \
+    && ! grep -a -qE '^\[.*,.*,.*\],' results.txt ; then
+  # Full suite (clickbench) or per-query face (cb-N): need a timing array line.
   # Exclude clickbench-load* — it also matches clickbench* and has no [t1,t2,t3], lines.
   OSM_DONE=0
   echo "ClickBench query did not finish; leaving end_time and artifacts on test ${TEST} unchanged"
@@ -614,8 +646,8 @@ $RESULTPSQL -q -c "UPDATE tests SET tps=round((artifacts->>'data_size')::numeric
     AND artifacts ? 'data_size' AND artifacts ? 'load_time'
     AND (artifacts->>'load_time')::numeric > 0"
 
-# ClickBench query: TPS = 1000 / geomean(hot), hot = min(try2, try3) per query.
-# max_latency = worst hot time in seconds (pgbench uses ms; this kit is seconds).
+# ClickBench query / cb-N face: TPS = 1000 / geomean(hot), hot = min(try2, try3).
+# Single-query cells have one hot → tps = 1000/hot. max_latency = hot_max (seconds).
 $RESULTPSQL -q -c "UPDATE tests SET
     tps=CASE WHEN tps=0 THEN round(1000.0 / (artifacts->>'hot_geomean')::numeric) ELSE tps END,
     max_latency=CASE
@@ -623,7 +655,10 @@ $RESULTPSQL -q -c "UPDATE tests SET
       ELSE max_latency
     END
   WHERE server='${SERVERNAME}' AND test=$TEST
-    AND script like 'clickbench%' AND script not like 'clickbench-load%'
+    AND (
+      (script like 'clickbench%' AND script not like 'clickbench-load%')
+      OR script like 'cb-%'
+    )
     AND artifacts ? 'hot_geomean'
     AND (artifacts->>'hot_geomean')::numeric > 0"
 

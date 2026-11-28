@@ -1,0 +1,39 @@
+#!/bin/bash -ex
+# Run individual ClickBench queries as separate hot tests (SCRIPT=cb-N).
+#
+# Expects an existing clickbench DB (wl/clickbench + clickbench-load first)
+# and params already carrying BENCHBIN / TESTDB / CLICKBENCH_DIR.
+#
+# Usage:
+#   wl/clickbench            # install/fetch/newset (once)
+#   SCRIPT=clickbench-load ./runset
+#   wl/clickbench-faces      # default: cb-h4 Q19/33/34/35
+#   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # cb-h8
+#   QUERIES="$(seq 1 43)" wl/clickbench-faces
+#
+# Each query is its own tests row (cb-N). util/clickbench does one untimed
+# warmup then CLICKBENCH_TRIES timed runs (default 3).
+
+. ./config
+. ./params
+
+if [ -z "${BENCHBIN}" ] || [ ! -x "${BENCHBIN}" ]; then
+  echo "error: run wl/clickbench first (BENCHBIN not set)" >&2
+  exit 1
+fi
+
+# Default: cb-h4 faces. Override with QUERIES="…" (1-based numbers).
+QUERIES="${QUERIES:-19 33 34 35}"
+
+cp params params.orig
+for q in $QUERIES; do
+  if ! [[ "$q" =~ ^[0-9]+$ ]] || [ "$q" -lt 1 ] || [ "$q" -gt 43 ]; then
+    echo "error: bad query number: $q" >&2
+    exit 1
+  fi
+  cp params.orig params
+  echo "SCRIPT=\"cb-${q}\"" >> params
+  ./runset
+done
+cp params.orig params
+echo "clickbench-faces: finished queries: $QUERIES"

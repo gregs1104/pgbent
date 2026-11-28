@@ -96,8 +96,8 @@ Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bi
 
 ## ClickBench
 
-ClickBench load + 43-query hot score on the farm. Query **score** is `1000 / geomean(hot)`; load **tps** is MB/s. Starter board is court’s best finished pair.
+ClickBench 43-query face hot times on court / twilight / abbey (`work_mem=16GB`). **cb-h4** is the PG CPU comparison time (sum of hard-part hot seconds on Q19/Q33/Q34/Q35, everywhere ≥~40s; lower better); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs); full-suite **score** is `1000 / geomean(hot)` over all 43.
 
-Detail and package power: [ClickBench Leaders: Performance vs. Power]({{ '/leaderboards/clickbench-performance-power/' | relative_url }}).
+Detail: [ClickBench Leaders: Performance vs. Power]({{ '/leaderboards/clickbench-performance-power/' | relative_url }}).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (runs `reports/clickbench-leaderboard.sql`; load disk + query runnable traces).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (runs `reports/clickbench-faces-hot.sql`).

@@ -4,7 +4,7 @@
 # Paths:
 #   :-i*          — pgbench -i init timing (PG13+)
 #   osm2pgsql*    — osm2pgsql load summary
-#   clickbench*   — ClickBench load and/or query lines (Load time / Data size / [t1,t2,t3],)
+#   clickbench* / cb-* — ClickBench load and/or query lines (Load time / Data size / [t1,t2,t3],)
 #
 # Sample pgbench -i input:
 #   done in 17.24 s (drop tables 0.03 s, create tables 0.00 s, client-side generate 11.68 s, primary keys 5.52 s).
@@ -144,12 +144,41 @@ QUERY_TRIES_RE = re.compile(
 )
 
 
+# Fixed hard-parts query sets (1-based Q numbers). Membership is fixed —
+# do not re-threshold per host.
+CB_H4_QUERIES = (19, 33, 34, 35)  # everywhere ≥~40s; primary PG CPU pin
+CB_H8_QUERIES = (6, 13, 14, 15, 19, 33, 34, 35)  # + Mac-only 100s+ cliffs
+
+
+def _geomean(values):
+    return math.exp(sum(math.log(v) for v in values) / len(values))
+
+
+def _hard_parts_scores(hots):
+    """Return cb_h4 / cb_h8 from 0-based hot list (full suite order).
+
+    Sum of fixed hard-query hot times (seconds, rounded). Lower is better —
+    same magnitude band as OSM index_kips, inverted sense (pgbent prefers
+    adding worst-case wall time over averaging).
+    """
+    out = {}
+    if len(hots) < 35:
+        return out
+    for key, qs in (("cb_h4", CB_H4_QUERIES), ("cb_h8", CB_H8_QUERIES)):
+        out[key] = int(round(sum(hots[q - 1] for q in qs)))
+    return out
+
+
 def parse_clickbench(filepath):
     """Return load_time, data_size, queries, and hot_geomean when query tries exist.
 
     hot_geomean is ClickBench's hot definition (min of try2/try3) averaged with
     a geometric mean across queries. benchwarmer stamps
     tps = round(1000 / hot_geomean) for query-phase rows.
+
+    Hard-parts CPU scores (OSM hard-phase sum analogue): cb_h4 / cb_h8 are
+    round(sum(hot)) over fixed query IDs — lower is better; primary PG CPU
+    comparison is cb_h4; cb_h8 adds Mac-only 100s+ cliffs (Q6/13/14/15).
     """
     out = {}
     queries = []
@@ -173,13 +202,19 @@ def parse_clickbench(filepath):
     if queries:
         out['queries'] = queries
         out['query_count'] = len(queries)
-        hots = [min(t[1], t[2]) for t in queries if len(t) >= 3 and t[1] > 0 and t[2] > 0]
-        if hots:
-            out['hot_geomean'] = round(
-                math.exp(sum(math.log(t) for t in hots) / len(hots)), 6
-            )
+        # Preserve suite order: one hot per query line (skip malformed rows).
+        hots = []
+        for t in queries:
+            if len(t) >= 3 and t[1] > 0 and t[2] > 0:
+                hots.append(min(t[1], t[2]))
+            else:
+                hots.append(None)
+        valid = [h for h in hots if h is not None]
+        if valid and len(valid) == len(hots):
+            out['hot_geomean'] = round(_geomean(valid), 6)
             # Worst hot try — stamped into tests.max_latency (seconds).
-            out['hot_max'] = round(max(hots), 6)
+            out['hot_max'] = round(max(valid), 6)
+            out.update(_hard_parts_scores(valid))
     return out
 
 
@@ -198,8 +233,14 @@ if __name__ == '__main__':
     elif script.startswith("osm2pgsql"):
         # Write an untested new version warning to stderr here?
         d = parse_osm_results_1_6(filepath)
-    elif script.startswith("clickbench"):
+    elif script.startswith("clickbench") or script.startswith("cb-"):
         d = parse_clickbench(filepath)
+        # Per-query face: record 1-based id from SCRIPT=cb-N
+        if script.startswith("cb-"):
+            try:
+                d["query_id"] = int(script.split("-", 1)[1])
+            except ValueError:
+                pass
     elif script.startswith(":-i"):
         d = parse_init_timing(filepath)
     print(json.dumps(d))
