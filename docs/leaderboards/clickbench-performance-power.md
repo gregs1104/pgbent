@@ -8,21 +8,21 @@ nav_order: 3
 
 # ClickBench Leaders: Performance vs. Power
 
-Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces with `work_mem=16GB`. Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; PG CPU comparison pin, same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
+Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces with `work_mem=16GB`. Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; PG CPU comparison pin, same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs). Package energy uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (runs `reports/clickbench-faces-hot.sql`).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR=\"$PWD/.matplotlib-cache\" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db (faces hot + package energy; load disk / query power / runnable traces)` (faces hot + package energy; load disk / query power / runnable traces).
 
 <!-- clickbench-leaderboard:begin -->
 
-Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twilight** set 156 · **court** set 35 · **abbey** set 26). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35 everywhere ≥~40s; plus Q6/13/14/15 for Mac-only 100s+ cliffs).
+Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twilight** set 156 · **court** set 35 · **abbey** set 26). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35 everywhere ≥~40s; plus Q6/13/14/15 for Mac-only 100s+ cliffs). **suite_kj** / **h4_kj** are package energy (kilojoules) from the 1-second power integral over those faces; **avg_pkg** / **max_pkg** are watts.
 
 **Suite**
 
-| server | cpu | set | hot_geomean | cb_h4 | cb_h8 | score |
-| --- | --- | --- | --- | --- | --- | --- |
-| twilight | i5-13600K | 156 | 7.1 | 286.7 | 349.0 | 142 |
-| court | NVIDIA P4242 | 35 | 6.7 | 257.8 | 322.4 | 149 |
-| abbey | M4 Max | 26 | 8.2 | 371.8 | 957.6 | 122 |
+| server | cpu | set | hot_geomean | cb_h4 | cb_h8 | score | suite_kj | h4_kj | avg_pkg | max_pkg |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| twilight | i5-13600K | 156 | 7.1 | 286.7 | 349.0 | 142 | 158.8 | 57.6 | 91.4 | 147.8 |
+| court | NVIDIA P4242 | 35 | 6.7 | 257.8 | 322.4 | 149 | 97.1 | 33.9 | 58 | 86.1 |
+| abbey | M4 Max | 26 | 8.2 | 371.8 | 957.6 | 122 | 90.6 | 25.8 | 26.4 | 42.6 |
 
 **Hot by query** (seconds)
 
@@ -73,3 +73,33 @@ Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twili
 | 43 | 3.0 | 2.9 | 2.7 |
 
 <!-- clickbench-leaderboard:end -->
+
+<!-- clickbench-leaderboard-joules:begin -->
+
+![ClickBench score vs package energy]({{ '/images/clickbench-leaderboard-joules.png' | relative_url }})
+
+Speed vs energy for the published face pins (`work_mem=16GB`). **Score** is `1000 / geomean(hot)` over all 43; **kJ** is total package energy from the 1-second power integral summed across those face tests.
+
+**NVIDIA P4242** scores **149** at **97.1 kJ**; **Apple M4 Max Studio** scores **122** at **90.6 kJ** (**1.2×** score, **1.1×** joules). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142). **kJ** is the sum of 1-second package integrals over the 43 hot faces (same collectors as SELECT/OSM).
+
+<!-- clickbench-leaderboard-joules:end -->
+
+<!-- clickbench-leaderboard-traces:begin -->
+
+Methodology traces from **court** (NVIDIA P4242), set **33** — best finished full-suite **query** cell (score **149**, avg **41.4 W** / peak **86 W** / **74.9 kJ**).
+ Face **suite_kj** above is the sum over the 43 hot faces; these charts are the continuous load + 43-query cells that share the same collectors.
+
+**Load disk** — minute buckets of the owned 1-second iostat collectors on the COPY/`VACUUM` cell. Average is what a minute-grained sample would report; Maximum is the peak 1-second reading in that minute. Disk is combined read+write on data volume `nvme0n1`.
+
+![ClickBench load disk average vs 1-second maximum]({{ '/images/clickbench-leaderboard-load-disk.png' | relative_url }})
+
+**Query package power** — minute buckets of the owned 1-second package collectors (`PkgWatt` / Darwin `Combined_Power_mW` / Spark `soc_pkg_power2_input`) on the 43-query cell.
+
+![ClickBench query package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-query-power.png' | relative_url }})
+
+**Query parallelism** — minute buckets of vmstat **`r`** (runnable processes) on the same query cell. Owned second-grain stand-in for system load average on this farm (we do not yet store `/proc/loadavg`).
+
+![ClickBench query runnable average vs 1-second maximum]({{ '/images/clickbench-leaderboard-query-runnable.png' | relative_url }})
+
+
+<!-- clickbench-leaderboard-traces:end -->
