@@ -433,9 +433,9 @@ def plot_h8_platform_scatters(
         ax.set_ylim(ymax * 1.22, 0)
         ax.set_xlabel("Average package power (W)")
         ax.set_ylabel("Hot time (seconds, faster up)")
-        # Extra title pad: inverted-axis "0" sits on the top spine and needs
-        # clearance from the title (default pad overlaps at PG18 tick sizes).
-        ax.set_title(f"ClickBench Q{q} · time vs average power", pad=48)
+        # Extra title pad: inverted-axis "0" sits on the top spine; default
+        # pad overlaps at PG18 tick sizes. Keep just enough clearance.
+        ax.set_title(f"ClickBench Q{q} · time vs average power", pad=18)
         ax.xaxis.set_minor_locator(AutoMinorLocator())
         ax.yaxis.set_minor_locator(AutoMinorLocator())
         ax.tick_params(which="major", length=6)
