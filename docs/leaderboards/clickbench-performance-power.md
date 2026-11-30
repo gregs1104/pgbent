@@ -80,13 +80,13 @@ Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twili
 
 Speed vs average package power for the published face pins (`work_mem=16GB`). **Score** is `1000 / geomean(hot)` over all 43; **average watts** is the mean of the owned 1-second package collectors across those faces (preferred over package energy for this board).
 
-**NVIDIA P4242** scores **149** at **58 W** avg; **Apple M4 Max Studio** scores **122** at **26.4 W** (**1.2×** score, **2.2×** average watts). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142; **91.4 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
+**NVIDIA P4242** scores **149** at **58 W** avg; **M4 Max** scores **122** at **26.4 W** (**1.2×** score, **2.2×** average watts). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142; **91.4 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
 
 <!-- clickbench-leaderboard-watts:end -->
 
 <!-- clickbench-leaderboard-h8-power:begin -->
 
-**cb-h8 hard-query platform scatters** — hot time vs average package watts for Q6, Q13, Q14, Q15, Q19, Q33, Q34, Q35 on twilight / court / abbey. Lower-left is faster and cooler; Apple cliffs (Q6/13/14/15 especially) stretch the time axis on purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.
+**cb-h8 hard-query platform scatters** — hot time vs average package watts for Q6, Q13, Q14, Q15, Q19, Q33, Q34, Q35 on twilight / court / abbey. Y is inverted so **faster is up**; left is cooler. Apple cliffs (Q6/13/14/15 especially) stretch the time axis on purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.
 
 ![ClickBench Q6 hot time vs average package power]({{ '/images/clickbench-leaderboard-q6-scatter.png' | relative_url }})
 

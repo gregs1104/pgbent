@@ -92,8 +92,8 @@ H8 = (6, 13, 14, 15, 19, 33, 34, 35)
 SCATTER_MARKER_SIZE = 90
 
 WATTS_LABEL_OVERRIDES = {
-    # Avg W spreads well: Apple ~26, NVIDIA ~58, Intel ~91.
-    "Apple M4 Max Studio": LabelOffset(0, 16, ha="center", va="bottom"),
+    # Same short labels as the suite table / H8 scatters.
+    "M4 Max": LabelOffset(0, 16, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -16, ha="center", va="top"),
     "i5-13600K": LabelOffset(-16, 0, ha="right", va="center"),
 }
@@ -279,7 +279,7 @@ def plot_score_vs_avg_watts(
         rows.append(
             {
                 "server": server,
-                "cpu": FULL_CPU[server],
+                "cpu": SHORT_CPU[server],
                 "score": float(score),
                 "avg_w": float(avg_w),
             }
@@ -290,7 +290,7 @@ def plot_score_vs_avg_watts(
 
     use_pg18_style()
     fig, ax = plt.subplots(figsize=(7.2, 4.6))
-    colors = [cpu_color(c) for c in pts["cpu"]]
+    colors = [cpu_color(FULL_CPU[s]) for s in pts["server"]]
     ax.scatter(pts["avg_w"], pts["score"], s=SCATTER_MARKER_SIZE, c=colors, zorder=3)
     xmax = float(pts["avg_w"].max())
     ymax = float(pts["score"].max())
@@ -329,8 +329,8 @@ def watts_takeaway(pts: pd.DataFrame) -> str:
     if pts.empty or len(pts) < 2:
         return ""
     cpu = pts["cpu"].astype(str)
-    apple = pts[cpu.str.contains("Apple", case=False, regex=False)]
-    others = pts[~cpu.str.contains("Apple", case=False, regex=False)]
+    apple = pts[cpu.eq("M4 Max") | cpu.str.contains("Apple", case=False, regex=False)]
+    others = pts[~pts.index.isin(apple.index)]
     if apple.empty or others.empty:
         return ""
     # Score leader among non-Apple; Apple is the low-watt foil.
@@ -425,9 +425,10 @@ def plot_h8_platform_scatters(
         xmax = float(pts["avg_w"].max())
         ymax = float(pts["hot_s"].max())
         ax.set_xlim(-xmax * 0.04, xmax * 1.18)
-        ax.set_ylim(0, ymax * 1.22)
+        # Invert Y: higher on the plot = faster (lower hot time).
+        ax.set_ylim(ymax * 1.22, 0)
         ax.set_xlabel("Average package power (W)")
-        ax.set_ylabel("Hot time (seconds)")
+        ax.set_ylabel("Hot time (seconds, faster up)")
         ax.set_title(f"ClickBench Q{q} · time vs average power")
         ax.xaxis.set_minor_locator(AutoMinorLocator())
         ax.yaxis.set_minor_locator(AutoMinorLocator())
@@ -468,9 +469,9 @@ def h8_scatter_markdown(queries: list[int]) -> str:
     parts = [
         f"{H8_BEGIN}\n",
         f"**cb-h8 hard-query platform scatters** — hot time vs average package "
-        f"watts for {qs} on twilight / court / abbey. Lower-left is faster and "
-        f"cooler; Apple cliffs (Q6/13/14/15 especially) stretch the time axis on "
-        f"purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.\n",
+        f"watts for {qs} on twilight / court / abbey. Y is inverted so **faster "
+        f"is up**; left is cooler. Apple cliffs (Q6/13/14/15 especially) stretch "
+        f"the time axis on purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.\n",
     ]
     for q in queries:
         parts.append(
