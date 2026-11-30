@@ -88,7 +88,10 @@ FULL_CPU = {
     "abbey": "Apple M4 Max Studio",
 }
 H4 = (19, 33, 34, 35)
-H8 = (6, 13, 14, 15, 19, 33, 34, 35)
+H8_ONLY = (6, 13, 14, 15)  # Mac-cliff adds on top of H4
+H8 = H8_ONLY + H4
+# Page / chart order: shared hard set first, then H8 additions.
+H8_DISPLAY = H4 + H8_ONLY
 SCATTER_MARKER_SIZE = 90
 
 WATTS_LABEL_OVERRIDES = {
@@ -399,7 +402,7 @@ def plot_h8_platform_scatters(
     image_dir.mkdir(parents=True, exist_ok=True)
     plotted: list[int] = []
 
-    for q in H8:
+    for q in H8_DISPLAY:
         pts = h8_df[h8_df["q"] == q].copy()
         pts = pts.dropna(subset=["hot_s", "avg_w"])
         if pts.empty:
@@ -428,7 +431,9 @@ def plot_h8_platform_scatters(
         ax.set_ylim(ymax * 1.22, 0)
         ax.set_xlabel("Average package power (W)")
         ax.set_ylabel("Hot time (seconds, faster up)")
-        ax.set_title(f"ClickBench Q{q} · time vs average power")
+        # Extra title pad: inverted-axis "0" sits on the top spine and needs
+        # clearance from the title (default pad overlaps at PG18 tick sizes).
+        ax.set_title(f"ClickBench Q{q} · time vs average power", pad=48)
         ax.xaxis.set_minor_locator(AutoMinorLocator())
         ax.yaxis.set_minor_locator(AutoMinorLocator())
         ax.tick_params(which="major", length=6)
@@ -464,15 +469,28 @@ def h8_scatter_markdown(queries: list[int]) -> str:
             "_No cb-h8 platform scatters yet._\n\n"
             f"{H8_END}"
         )
-    qs = ", ".join(f"Q{q}" for q in queries)
+    h4 = [q for q in queries if q in H4]
+    h8_only = [q for q in queries if q in H8_ONLY]
     parts = [
         f"{H8_BEGIN}\n",
-        f"**cb-h8 hard-query platform scatters** — hot time vs average package "
-        f"watts for {qs} on twilight / court / abbey. Y is inverted so **faster "
-        f"is up**; left is cooler. Apple cliffs (Q6/13/14/15 especially) stretch "
-        f"the time axis on purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.\n",
+        "**Hard-query platform scatters** — hot time vs average package watts "
+        "on twilight / court / abbey. Y is inverted so **faster is up**; left is "
+        "cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15.\n",
+        "On the queries that take a while on every system (Q19/Q33/Q34/Q35), "
+        "the M4 Max can lead at much lower power (Q19/Q33), while others are "
+        "low power but not competitive (Q34/Q35).\n",
     ]
-    for q in queries:
+    for q in h4:
+        parts.append(
+            f"![ClickBench Q{q} hot time vs average package power]"
+            f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
+        )
+    parts.append(
+        "There are several queries though where the M4 Max results are so "
+        "drastically slower than the Linux based platforms, that difference "
+        "is not explained at all by normal power use trade-offs.\n"
+    )
+    for q in h8_only:
         parts.append(
             f"![ClickBench Q{q} hot time vs average package power]"
             f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
