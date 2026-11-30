@@ -100,4 +100,4 @@ ClickBench 43-query face hot times on court / twilight / abbey (`work_mem=16GB`)
 
 Detail: [ClickBench Leaders: Performance vs. Power]({{ '/leaderboards/clickbench-performance-power/' | relative_url }}).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 package-power charts).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 platform scatters).

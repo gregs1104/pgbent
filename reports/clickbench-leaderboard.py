@@ -6,7 +6,8 @@ Writes the three-server face hot table (work_mem=16GB) into
 docs/leaderboards/clickbench-performance-power.md, plus:
   - suite average / peak package watts across the 43 faces
   - score vs average-watts scatter (prefer avg W over package energy)
-  - cb-h8 hard-query package-power avg/max traces (8 faces)
+  - cb-h8 per-query platform scatters: hot seconds vs average watts
+    (one chart per hard query; no single-host traces)
 
 Usage:
     MPLBACKEND=Agg python3 reports/clickbench-leaderboard.py --from-db
@@ -29,7 +30,6 @@ from matplotlib.ticker import AutoMinorLocator, ScalarFormatter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from label_layout import LabelOffset, place_point_labels
-from metric_series import fetch_power_avg_max, legend_avg_max, plot_avg_max
 from pg18_style import use_pg18_style
 from release_paths import REPO_ROOT
 
@@ -56,8 +56,13 @@ LEGACY_TRACE_IMAGES = (
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-load-disk.png",
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-query-power.png",
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-query-runnable.png",
+    # Retired single-host cb-h8 package-power time series.
+    *(
+        REPO_ROOT / "docs" / "images" / f"clickbench-leaderboard-q{q}-power.png"
+        for q in (6, 13, 14, 15, 19, 33, 34, 35)
+    ),
 )
-H8_POWER_IMAGE_TMPL = "clickbench-leaderboard-q{q}-power.png"
+H8_SCATTER_IMAGE_TMPL = "clickbench-leaderboard-q{q}-scatter.png"
 BLOCK_BEGIN = "<!-- clickbench-leaderboard:begin -->"
 BLOCK_END = "<!-- clickbench-leaderboard:end -->"
 WATTS_BEGIN = "<!-- clickbench-leaderboard-watts:begin -->"
@@ -85,14 +90,19 @@ FULL_CPU = {
 H4 = (19, 33, 34, 35)
 H8 = (6, 13, 14, 15, 19, 33, 34, 35)
 SCATTER_MARKER_SIZE = 90
-# Prefer court for cb-h8 face power charts; then twilight, then abbey.
-H8_SERVER_PREF = ("court", "twilight", "abbey")
 
 WATTS_LABEL_OVERRIDES = {
     # Avg W spreads well: Apple ~26, NVIDIA ~58, Intel ~91.
     "Apple M4 Max Studio": LabelOffset(0, 16, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -16, ha="center", va="top"),
     "i5-13600K": LabelOffset(-16, 0, ha="right", va="center"),
+}
+
+# Short labels on the crowded Apple-cliff queries.
+H8_SCATTER_LABEL_OVERRIDES = {
+    "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+    "NVIDIA P4242": LabelOffset(0, -14, ha="center", va="top"),
+    "i5-13600K": LabelOffset(-12, 0, ha="right", va="center"),
 }
 
 
@@ -114,7 +124,7 @@ def parse_args() -> argparse.Namespace:
         "--h8-image-dir",
         type=Path,
         default=REPO_ROOT / "docs" / "images",
-        help="Directory for clickbench-leaderboard-qN-power.png",
+        help="Directory for clickbench-leaderboard-qN-scatter.png",
     )
     parser.add_argument("--conn", default=os.environ.get("RESULTS_CONN", DEFAULT_CONN))
     parser.add_argument("--show", action="store_true")
@@ -369,91 +379,103 @@ def watts_markdown(pts: pd.DataFrame) -> str:
     )
 
 
-def h8_power_image_path(image_dir: Path, q: int) -> Path:
-    return image_dir / H8_POWER_IMAGE_TMPL.format(q=q)
+def h8_scatter_image_path(image_dir: Path, q: int) -> Path:
+    return image_dir / H8_SCATTER_IMAGE_TMPL.format(q=q)
 
 
-def plot_h8_face_power(
+def plot_h8_platform_scatters(
     h8_df: pd.DataFrame,
-    conn: str,
     image_dir: Path,
     show: bool = False,
-) -> dict[str, object] | None:
-    """Package-power avg/max for each cb-h8 face on the preferred host."""
+) -> list[int]:
+    """One platform scatter per cb-h8 query: hot seconds vs average watts."""
     if h8_df.empty:
-        print("No cb-h8 face rows — skipping hard-query power charts")
-        return None
+        print("No cb-h8 face rows — skipping hard-query scatters")
+        return []
 
-    server = None
-    for pref in H8_SERVER_PREF:
-        if not h8_df[h8_df["server"] == pref].empty:
-            server = pref
-            break
-    if server is None:
-        server = str(h8_df.iloc[0]["server"])
+    missing_q = [q for q in H8 if h8_df[h8_df["q"] == q].empty]
+    if missing_q:
+        raise SystemExit(f"Missing cb-h8 queries in face power data: {missing_q}")
 
-    host = h8_df[h8_df["server"] == server].copy()
-    host = host.sort_values("q")
-    missing = [q for q in H8 if q not in set(int(x) for x in host["q"])]
-    if missing:
-        raise SystemExit(f"{server}: missing cb-h8 faces {missing}")
-
-    cpu = str(host.iloc[0]["cpu"]).strip()
-    set_id = int(host.iloc[0]["set"])
     image_dir.mkdir(parents=True, exist_ok=True)
     plotted: list[int] = []
 
-    for _, row in host.iterrows():
-        q = int(row["q"])
-        test = int(row["test"])
-        wall_s = float(row["wall_s"]) if not pd.isna(row["wall_s"]) else 0.0
-        # Short faces need second buckets; longer ones stay minute-grained.
-        dbagg = "second" if wall_s < 120 else "minute"
-        power_df = fetch_power_avg_max(conn, server, test, dbagg=dbagg)
-        if power_df.empty:
-            raise SystemExit(f"No package power for {server} cb-{q} test {test}")
-        out = h8_power_image_path(image_dir, q)
-        avg_l, max_l = legend_avg_max(power_df, "W")
-        plot_avg_max(
-            power_df,
-            out,
-            title=f"{cpu} ClickBench Q{q} · package power",
-            ylabel="Watts",
-            avg_legend=avg_l,
-            max_legend=max_l,
-            show=show,
+    for q in H8:
+        pts = h8_df[h8_df["q"] == q].copy()
+        pts = pts.dropna(subset=["hot_s", "avg_w"])
+        if pts.empty:
+            raise SystemExit(f"Q{q}: no hot_s/avg_w rows for platform scatter")
+        for server in SERVERS:
+            if pts[pts["server"] == server].empty:
+                raise SystemExit(f"Q{q}: missing server {server}")
+
+        pts["label"] = pts["server"].map(SHORT_CPU)
+        pts["avg_w"] = pts["avg_w"].astype(float)
+        pts["hot_s"] = pts["hot_s"].astype(float)
+        # Stable draw order: Intel → Spark → Mac.
+        pts["ord"] = pts["server"].map({s: i for i, s in enumerate(SERVERS)})
+        pts = pts.sort_values("ord")
+
+        use_pg18_style()
+        fig, ax = plt.subplots(figsize=(7.2, 4.6))
+        colors = [cpu_color(FULL_CPU[s]) for s in pts["server"]]
+        ax.scatter(
+            pts["avg_w"], pts["hot_s"], s=SCATTER_MARKER_SIZE, c=colors, zorder=3
         )
+        xmax = float(pts["avg_w"].max())
+        ymax = float(pts["hot_s"].max())
+        ax.set_xlim(-xmax * 0.04, xmax * 1.18)
+        ax.set_ylim(0, ymax * 1.22)
+        ax.set_xlabel("Average package power (W)")
+        ax.set_ylabel("Hot time (seconds)")
+        ax.set_title(f"ClickBench Q{q} · time vs average power")
+        ax.xaxis.set_minor_locator(AutoMinorLocator())
+        ax.yaxis.set_minor_locator(AutoMinorLocator())
+        ax.tick_params(which="major", length=6)
+        ax.tick_params(which="minor", length=3)
+        ax.grid(True, which="major", linestyle="--", alpha=0.4)
+        ax.grid(True, which="minor", linestyle=":", alpha=0.25)
+        plain_axis(ax, y=True)
+        fig.tight_layout()
+        place_point_labels(
+            ax,
+            pts["label"].astype(str),
+            pts["avg_w"],
+            pts["hot_s"],
+            colors,
+            16,
+            overrides=H8_SCATTER_LABEL_OVERRIDES,
+        )
+        out = h8_scatter_image_path(image_dir, q)
+        fig.savefig(out, dpi=160, bbox_inches="tight")
+        print(f"Wrote {out} ({len(pts)} platforms)")
+        if show:
+            plt.show()
+        plt.close(fig)
         plotted.append(q)
 
-    return {
-        "server": server,
-        "cpu": cpu,
-        "set": set_id,
-        "queries": plotted,
-    }
+    return plotted
 
 
-def h8_power_markdown(meta: dict[str, object] | None) -> str:
-    if meta is None:
+def h8_scatter_markdown(queries: list[int]) -> str:
+    if not queries:
         return (
             f"{H8_BEGIN}\n\n"
-            "_No cb-h8 face package-power charts yet._\n\n"
+            "_No cb-h8 platform scatters yet._\n\n"
             f"{H8_END}"
         )
-    cpu = meta["cpu"]
-    server = meta["server"]
-    set_id = meta["set"]
-    qs = ", ".join(f"Q{q}" for q in meta["queries"])
+    qs = ", ".join(f"Q{q}" for q in queries)
     parts = [
         f"{H8_BEGIN}\n",
-        f"**cb-h8 hard-query package power** — average vs 1-second maximum watts "
-        f"on **{server}** ({cpu}), face set **{set_id}**, for {qs}. "
-        f"One graph per hard query (cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15).\n",
+        f"**cb-h8 hard-query platform scatters** — hot time vs average package "
+        f"watts for {qs} on twilight / court / abbey. Lower-left is faster and "
+        f"cooler; Apple cliffs (Q6/13/14/15 especially) stretch the time axis on "
+        f"purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.\n",
     ]
-    for q in meta["queries"]:
+    for q in queries:
         parts.append(
-            f"![ClickBench Q{q} package power average vs 1-second maximum]"
-            f"({{{{ '/images/{H8_POWER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
+            f"![ClickBench Q{q} hot time vs average package power]"
+            f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
         )
     parts.append(f"\n{H8_END}")
     return "\n".join(parts)
@@ -600,8 +622,8 @@ def main() -> None:
     pts = plot_score_vs_avg_watts(stats, power, args.watts_image, show=args.show)
 
     h8_df = fetch_sql_table(args.h8_sql, args.conn)
-    h8_meta = plot_h8_face_power(
-        h8_df, args.conn, args.h8_image_dir, show=args.show
+    h8_queries = plot_h8_platform_scatters(
+        h8_df, args.h8_image_dir, show=args.show
     )
     remove_legacy_images()
 
@@ -616,12 +638,14 @@ def main() -> None:
         text, BLOCK_BEGIN, BLOCK_END, block_markdown(hot, power)
     )
     text = replace_marked_block(text, WATTS_BEGIN, WATTS_END, watts_markdown(pts))
-    text = replace_marked_block(text, H8_BEGIN, H8_END, h8_power_markdown(h8_meta))
+    text = replace_marked_block(
+        text, H8_BEGIN, H8_END, h8_scatter_markdown(h8_queries)
+    )
 
     regen = (
         "Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR=\"$PWD/.matplotlib-cache\" "
         ".venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` "
-        "(faces hot + avg watts; cb-h8 package-power charts)."
+        "(faces hot + avg watts; cb-h8 platform scatters)."
     )
     text = re.sub(r"Regenerate:.*", regen, text, count=1)
 

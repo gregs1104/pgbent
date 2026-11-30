@@ -10,7 +10,7 @@ nav_order: 3
 
 Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces with `work_mem=16GB`. Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; PG CPU comparison pin, same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs). Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric (not package energy). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 package-power charts).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 platform scatters).
 
 <!-- clickbench-leaderboard:begin -->
 
@@ -86,23 +86,23 @@ Speed vs average package power for the published face pins (`work_mem=16GB`). **
 
 <!-- clickbench-leaderboard-h8-power:begin -->
 
-**cb-h8 hard-query package power** — average vs 1-second maximum watts on **court** (NVIDIA P4242), face set **35**, for Q6, Q13, Q14, Q15, Q19, Q33, Q34, Q35. One graph per hard query (cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15).
+**cb-h8 hard-query platform scatters** — hot time vs average package watts for Q6, Q13, Q14, Q15, Q19, Q33, Q34, Q35 on twilight / court / abbey. Lower-left is faster and cooler; Apple cliffs (Q6/13/14/15 especially) stretch the time axis on purpose. cb-h4 is Q19/33/34/35; cb-h8 adds Q6/13/14/15.
 
-![ClickBench Q6 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q6-power.png' | relative_url }})
+![ClickBench Q6 hot time vs average package power]({{ '/images/clickbench-leaderboard-q6-scatter.png' | relative_url }})
 
-![ClickBench Q13 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q13-power.png' | relative_url }})
+![ClickBench Q13 hot time vs average package power]({{ '/images/clickbench-leaderboard-q13-scatter.png' | relative_url }})
 
-![ClickBench Q14 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q14-power.png' | relative_url }})
+![ClickBench Q14 hot time vs average package power]({{ '/images/clickbench-leaderboard-q14-scatter.png' | relative_url }})
 
-![ClickBench Q15 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q15-power.png' | relative_url }})
+![ClickBench Q15 hot time vs average package power]({{ '/images/clickbench-leaderboard-q15-scatter.png' | relative_url }})
 
-![ClickBench Q19 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q19-power.png' | relative_url }})
+![ClickBench Q19 hot time vs average package power]({{ '/images/clickbench-leaderboard-q19-scatter.png' | relative_url }})
 
-![ClickBench Q33 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q33-power.png' | relative_url }})
+![ClickBench Q33 hot time vs average package power]({{ '/images/clickbench-leaderboard-q33-scatter.png' | relative_url }})
 
-![ClickBench Q34 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q34-power.png' | relative_url }})
+![ClickBench Q34 hot time vs average package power]({{ '/images/clickbench-leaderboard-q34-scatter.png' | relative_url }})
 
-![ClickBench Q35 package power average vs 1-second maximum]({{ '/images/clickbench-leaderboard-q35-power.png' | relative_url }})
+![ClickBench Q35 hot time vs average package power]({{ '/images/clickbench-leaderboard-q35-scatter.png' | relative_url }})
 
 
 <!-- clickbench-leaderboard-h8-power:end -->

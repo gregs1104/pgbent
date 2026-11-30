@@ -1,5 +1,6 @@
--- cb-h8 hard-query face tests from the published work_mem=16GB pin set.
--- One row per (server, q) for Q6/13/14/15/19/33/34/35.
+-- cb-h8 hard-query faces from the published work_mem=16GB pin set.
+-- One row per (server, q): hot seconds + average package watts.
+-- Q6/13/14/15/19/33/34/35.
 
 WITH face_sets AS (
   SELECT
@@ -17,21 +18,49 @@ WITH face_sets AS (
     ) AS rn
   FROM testset ts
   WHERE ts.info LIKE 'ClickBench faces — all 43 hot, work_mem=16GB%'
+),
+faces AS (
+  SELECT
+    t.server,
+    coalesce(nullif(btrim(t.server_cpu), ''), srv.server_cpu) AS cpu,
+    t.set,
+    (regexp_replace(t.script, '^cb-', ''))::int AS q,
+    t.test,
+    (t.artifacts->>'hot_geomean')::double precision AS hot_s,
+    t.start_time,
+    t.end_time
+  FROM tests t
+  JOIN face_sets fs
+    ON fs.server = t.server
+   AND fs.set = t.set
+   AND fs.rn = 1
+  JOIN server srv ON srv.server = t.server
+  WHERE t.script ~ '^cb-(6|13|14|15|19|33|34|35)$'
+    AND t.end_time IS NOT NULL
+    AND t.artifacts ? 'hot_geomean'
 )
 SELECT
-  t.server,
-  coalesce(nullif(btrim(t.server_cpu), ''), srv.server_cpu) AS cpu,
-  t.set,
-  (regexp_replace(t.script, '^cb-', ''))::int AS q,
-  t.test,
-  round(extract(epoch FROM (t.end_time - t.start_time))) AS wall_s,
-  round((t.artifacts->>'hot_geomean')::numeric, 3) AS hot_s
-FROM tests t
-JOIN face_sets fs
-  ON fs.server = t.server
- AND fs.set = t.set
- AND fs.rn = 1
-JOIN server srv ON srv.server = t.server
-WHERE t.script ~ '^cb-(6|13|14|15|19|33|34|35)$'
-  AND t.end_time IS NOT NULL
-ORDER BY t.server, q;
+  f.server,
+  f.cpu,
+  f.set,
+  f.q,
+  f.test,
+  round(f.hot_s::numeric, 3) AS hot_s,
+  round(pwr.avg_w::numeric, 1) AS avg_w
+FROM faces f
+LEFT JOIN LATERAL (
+  SELECT
+    avg(
+      CASE
+        WHEN d.metric = 'Combined_Power_mW' THEN d.value * 0.001
+        ELSE d.value
+      END
+    ) AS avg_w
+  FROM test_metrics_data d
+  WHERE d.server = f.server
+    AND d.test = f.test
+    AND d.metric IN ('PkgWatt', 'Combined_Power_mW', 'soc_pkg_power2_input')
+    AND d.collected >= f.start_time
+    AND d.collected <= f.end_time
+) pwr ON true
+ORDER BY f.q, f.server;
