@@ -31,7 +31,14 @@ POWER_PAGE = REPO_ROOT / "docs" / "leaderboards" / "clickbench-performance-power
 BLOCK_BEGIN = "<!-- clickbench-leaderboard:begin -->"
 BLOCK_END = "<!-- clickbench-leaderboard:end -->"
 
-SERVERS = ("court", "twilight", "abbey")
+# Display order: Intel → Spark → Mac (hot table + Suite).
+SERVERS = ("twilight", "court", "abbey")
+# Short CPU labels for the hot-by-query table; Suite keeps server + cpu.
+SHORT_CPU = {
+    "twilight": "i5-13600K",
+    "court": "NVIDIA P4242",
+    "abbey": "M4 Max",
+}
 H4 = (19, 33, 34, 35)
 H8 = (6, 13, 14, 15, 19, 33, 34, 35)
 
@@ -103,10 +110,7 @@ def markdown_table(rows: list[dict[str, object]], cols: list[str]) -> str:
 def fmt_hot(v) -> str:
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return ""
-    n = float(v)
-    if n >= 100:
-        return f"{n:.1f}"
-    return f"{n:.3f}".rstrip("0").rstrip(".")
+    return f"{float(v):.1f}"
 
 
 def fmt_sum(v: float | None) -> str:
@@ -168,10 +172,11 @@ def block_markdown(df: pd.DataFrame) -> str:
         f"**{s}** set {sets[s]}" for s in SERVERS if s in sets
     )
 
-    summary_cols = ["server", "set", "hot_geomean", "cb_h4", "cb_h8", "score"]
+    summary_cols = ["server", "cpu", "set", "hot_geomean", "cb_h4", "cb_h8", "score"]
     summary_rows = [
         {
             "server": server,
+            "cpu": SHORT_CPU[server],
             "set": sets.get(server, ""),
             "hot_geomean": fmt_hot(stats[server]["hot_geomean"]),
             "cb_h4": fmt_sum(stats[server]["cb_h4"]),
@@ -185,19 +190,18 @@ def block_markdown(df: pd.DataFrame) -> str:
         for server in SERVERS
     ]
 
+    detail_cols = ["q"] + [SHORT_CPU[s] for s in SERVERS]
     detail_rows = [
         {
             "q": int(r["q"]),
-            "court": fmt_hot(r["court"]),
-            "twilight": fmt_hot(r["twilight"]),
-            "abbey": fmt_hot(r["abbey"]),
+            **{SHORT_CPU[s]: fmt_hot(r[s]) for s in SERVERS},
         }
         for _, r in df.iterrows()
     ]
 
     return (
         f"{BLOCK_BEGIN}\n\n"
-        f"Face hot times on **court** / **twilight** / **abbey** "
+        f"Face hot times on **twilight** / **court** / **abbey** "
         f"(`work_mem=16GB`, {set_note}). "
         f"**Hot** is `min(try2, try3)` seconds (lower better). "
         f"**score** is `round(1000 / geomean(hot))` over all 43; "
@@ -206,7 +210,7 @@ def block_markdown(df: pd.DataFrame) -> str:
         f"**Suite**\n\n"
         f"{markdown_table(summary_rows, summary_cols)}\n\n"
         f"**Hot by query** (seconds)\n\n"
-        f"{markdown_table(detail_rows, ['q', 'court', 'twilight', 'abbey'])}\n\n"
+        f"{markdown_table(detail_rows, detail_cols)}\n\n"
         f"{BLOCK_END}"
     )
 
