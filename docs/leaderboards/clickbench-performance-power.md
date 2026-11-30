@@ -24,6 +24,12 @@ Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twili
 | court | NVIDIA P4242 | 35 | 6.7 | 257.8 | 322.4 | 149 | 58 | 86.1 |
 | abbey | M4 Max | 26 | 8.2 | 371.8 | 957.6 | 122 | 26.4 | 42.6 |
 
+![ClickBench score vs average package power]({{ '/images/clickbench-leaderboard-watts.png' | relative_url }})
+
+Speed vs average package power for the published face pins (`work_mem=16GB`). **Score** is `1000 / geomean(hot)` over all 43; **average watts** is the mean of the owned 1-second package collectors across those faces (preferred over package energy for this board).
+
+**NVIDIA P4242** scores **149** at **58 W** avg; **M4 Max** scores **122** at **26.4 W** (**1.2×** score, **2.2×** average watts). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142; **91.4 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
+
 **Hot by query** (seconds)
 
 | q | i5-13600K | NVIDIA P4242 | M4 Max |
@@ -74,15 +80,7 @@ Face hot times on **twilight** / **court** / **abbey** (`work_mem=16GB`, **twili
 
 <!-- clickbench-leaderboard:end -->
 
-<!-- clickbench-leaderboard-watts:begin -->
 
-![ClickBench score vs average package power]({{ '/images/clickbench-leaderboard-watts.png' | relative_url }})
-
-Speed vs average package power for the published face pins (`work_mem=16GB`). **Score** is `1000 / geomean(hot)` over all 43; **average watts** is the mean of the owned 1-second package collectors across those faces (preferred over package energy for this board).
-
-**NVIDIA P4242** scores **149** at **58 W** avg; **M4 Max** scores **122** at **26.4 W** (**1.2×** score, **2.2×** average watts). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142; **91.4 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
-
-<!-- clickbench-leaderboard-watts:end -->
 
 <!-- clickbench-leaderboard-h8-power:begin -->
 

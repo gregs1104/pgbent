@@ -360,7 +360,8 @@ def watts_takeaway(pts: pd.DataFrame) -> str:
     return " ".join(bits)
 
 
-def watts_markdown(pts: pd.DataFrame) -> str:
+def watts_section_body(pts: pd.DataFrame) -> str:
+    """Chart + notes for the suite score-vs-watts scatter (no markers)."""
     takeaway = watts_takeaway(pts)
     body = (
         "Speed vs average package power for the published face pins "
@@ -371,11 +372,9 @@ def watts_markdown(pts: pd.DataFrame) -> str:
     if takeaway:
         body = f"{body}\n\n{takeaway}"
     return (
-        f"{WATTS_BEGIN}\n\n"
         "![ClickBench score vs average package power]"
         "({{ '/images/clickbench-leaderboard-watts.png' | relative_url }})\n\n"
-        f"{body}\n\n"
-        f"{WATTS_END}"
+        f"{body}"
     )
 
 
@@ -485,6 +484,7 @@ def h8_scatter_markdown(queries: list[int]) -> str:
 def block_markdown(
     df: pd.DataFrame,
     power: dict[str, dict[str, float | None]],
+    watts_pts: pd.DataFrame,
 ) -> str:
     if len(df) < 43:
         raise SystemExit(f"Expected 43 face rows, got {len(df)}")
@@ -538,6 +538,7 @@ def block_markdown(
         for _, r in df.iterrows()
     ]
 
+    # Suite → score-vs-watts → per-query hot table.
     return (
         f"{BLOCK_BEGIN}\n\n"
         f"Face hot times on **twilight** / **court** / **abbey** "
@@ -550,6 +551,7 @@ def block_markdown(
         f"(average preferred over package energy for this board).\n\n"
         f"**Suite**\n\n"
         f"{markdown_table(summary_rows, summary_cols)}\n\n"
+        f"{watts_section_body(watts_pts)}\n\n"
         f"**Hot by query** (seconds)\n\n"
         f"{markdown_table(detail_rows, detail_cols)}\n\n"
         f"{BLOCK_END}"
@@ -579,28 +581,20 @@ def ensure_marked_section(text: str, begin: str, end: str, after: str) -> str:
 
 
 def migrate_legacy_markers(text: str) -> str:
-    """Rewrite older joules markers; drop retired NVIDIA full-suite traces."""
-    if WATTS_BEGIN in text and WATTS_END in text:
-        if JOULES_BEGIN in text and JOULES_END in text:
+    """Drop retired standalone sections once watts lives inside the main block."""
+    for begin, end in (
+        (JOULES_BEGIN, JOULES_END),
+        (WATTS_BEGIN, WATTS_END),
+        (TRACES_BEGIN, TRACES_END),
+    ):
+        if begin in text and end in text:
             text = re.sub(
-                re.escape(JOULES_BEGIN) + r".*?" + re.escape(JOULES_END),
+                re.escape(begin) + r".*?" + re.escape(end),
                 "",
                 text,
                 count=1,
                 flags=re.S,
             )
-    elif JOULES_BEGIN in text and JOULES_END in text:
-        text = text.replace(JOULES_BEGIN, WATTS_BEGIN, 1).replace(
-            JOULES_END, WATTS_END, 1
-        )
-    if TRACES_BEGIN in text and TRACES_END in text:
-        text = re.sub(
-            re.escape(TRACES_BEGIN) + r".*?" + re.escape(TRACES_END),
-            "",
-            text,
-            count=1,
-            flags=re.S,
-        )
     return text
 
 
@@ -632,13 +626,11 @@ def main() -> None:
         raise SystemExit(f"Missing page {args.page}")
     text = args.page.read_text(encoding="utf-8")
     text = migrate_legacy_markers(text)
-    text = ensure_marked_section(text, WATTS_BEGIN, WATTS_END, BLOCK_END)
-    text = ensure_marked_section(text, H8_BEGIN, H8_END, WATTS_END)
+    text = ensure_marked_section(text, H8_BEGIN, H8_END, BLOCK_END)
 
     text = replace_marked_block(
-        text, BLOCK_BEGIN, BLOCK_END, block_markdown(hot, power)
+        text, BLOCK_BEGIN, BLOCK_END, block_markdown(hot, power, pts)
     )
-    text = replace_marked_block(text, WATTS_BEGIN, WATTS_END, watts_markdown(pts))
     text = replace_marked_block(
         text, H8_BEGIN, H8_END, h8_scatter_markdown(h8_queries)
     )
