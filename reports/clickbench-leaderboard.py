@@ -110,6 +110,28 @@ H8_SCATTER_LABEL_OVERRIDES = {
     "i5-13600K": LabelOffset(-12, 0, ha="right", va="center"),
 }
 
+# Per-query overrides when Linux faces sit too close for the defaults.
+H8_SCATTER_LABEL_OVERRIDES_BY_Q: dict[int, dict[str, LabelOffset]] = {
+    # Q19: same hot band near the bottom spine — no room below; NVIDIA left
+    # (wide gap toward M4), Intel above.
+    19: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-28, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 24, ha="center", va="bottom"),
+    },
+    # Q34/Q35: open lane left of NVIDIA; Intel above (not left into NVIDIA).
+    34: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+    },
+    35: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+    },
+}
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -451,7 +473,9 @@ def plot_h8_platform_scatters(
             pts["hot_s"],
             colors,
             16,
-            overrides=H8_SCATTER_LABEL_OVERRIDES,
+            overrides=H8_SCATTER_LABEL_OVERRIDES_BY_Q.get(
+                q, H8_SCATTER_LABEL_OVERRIDES
+            ),
         )
         out = h8_scatter_image_path(image_dir, q)
         fig.savefig(out, dpi=160, bbox_inches="tight")
