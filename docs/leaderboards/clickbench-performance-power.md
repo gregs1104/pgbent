@@ -30,7 +30,46 @@ Speed vs average package power for the published face pins (`work_mem=16GB`). **
 
 **NVIDIA P4242** scores **149** at **58 W** avg; **M4 Max** scores **122** at **26.4 W** (**1.2×** score, **2.2×** average watts). Versus **i5-13600K** the score ratio is **1.05×** (149 vs 142; **91.4 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
 
-**Hot by query** (seconds)
+<!-- clickbench-leaderboard:end -->
+
+
+
+<!-- clickbench-leaderboard-h8-power:begin -->
+
+---
+
+## Hard-query platform scatters
+
+Hot time vs average package watts on twilight / court / abbey. Y is inverted so **faster is up**; left is cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15.
+
+On the queries that take a while on every system (Q19/Q33/Q34/Q35), the M4 Max can lead at much lower power (Q19/Q33), while others are low power but not competitive (Q34/Q35).
+
+![ClickBench Q19 hot time vs average package power]({{ '/images/clickbench-leaderboard-q19-scatter.png' | relative_url }})
+
+![ClickBench Q33 hot time vs average package power]({{ '/images/clickbench-leaderboard-q33-scatter.png' | relative_url }})
+
+![ClickBench Q34 hot time vs average package power]({{ '/images/clickbench-leaderboard-q34-scatter.png' | relative_url }})
+
+![ClickBench Q35 hot time vs average package power]({{ '/images/clickbench-leaderboard-q35-scatter.png' | relative_url }})
+
+There are several queries though where the M4 Max results are so drastically slower than the Linux based platforms, that difference is not explained at all by normal power use trade-offs.
+
+![ClickBench Q6 hot time vs average package power]({{ '/images/clickbench-leaderboard-q6-scatter.png' | relative_url }})
+
+![ClickBench Q13 hot time vs average package power]({{ '/images/clickbench-leaderboard-q13-scatter.png' | relative_url }})
+
+![ClickBench Q14 hot time vs average package power]({{ '/images/clickbench-leaderboard-q14-scatter.png' | relative_url }})
+
+![ClickBench Q15 hot time vs average package power]({{ '/images/clickbench-leaderboard-q15-scatter.png' | relative_url }})
+
+
+<!-- clickbench-leaderboard-h8-power:end -->
+
+<!-- clickbench-leaderboard-detail:begin -->
+
+## Hot by query
+
+Per-query hot times in seconds (`min(try2, try3)`, lower better).
 
 | q | i5-13600K | NVIDIA P4242 | M4 Max |
 | --- | --- | --- | --- |
@@ -78,36 +117,8 @@ Speed vs average package power for the published face pins (`work_mem=16GB`). **
 | 42 | 3.6 | 3.4 | 4.0 |
 | 43 | 3.0 | 2.9 | 2.7 |
 
-<!-- clickbench-leaderboard:end -->
+<!-- clickbench-leaderboard-detail:end -->
 
-
-
-<!-- clickbench-leaderboard-h8-power:begin -->
-
-**Hard-query platform scatters** — hot time vs average package watts on twilight / court / abbey. Y is inverted so **faster is up**; left is cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15.
-
-On the queries that take a while on every system (Q19/Q33/Q34/Q35), the M4 Max can lead at much lower power (Q19/Q33), while others are low power but not competitive (Q34/Q35).
-
-![ClickBench Q19 hot time vs average package power]({{ '/images/clickbench-leaderboard-q19-scatter.png' | relative_url }})
-
-![ClickBench Q33 hot time vs average package power]({{ '/images/clickbench-leaderboard-q33-scatter.png' | relative_url }})
-
-![ClickBench Q34 hot time vs average package power]({{ '/images/clickbench-leaderboard-q34-scatter.png' | relative_url }})
-
-![ClickBench Q35 hot time vs average package power]({{ '/images/clickbench-leaderboard-q35-scatter.png' | relative_url }})
-
-There are several queries though where the M4 Max results are so drastically slower than the Linux based platforms, that difference is not explained at all by normal power use trade-offs.
-
-![ClickBench Q6 hot time vs average package power]({{ '/images/clickbench-leaderboard-q6-scatter.png' | relative_url }})
-
-![ClickBench Q13 hot time vs average package power]({{ '/images/clickbench-leaderboard-q13-scatter.png' | relative_url }})
-
-![ClickBench Q14 hot time vs average package power]({{ '/images/clickbench-leaderboard-q14-scatter.png' | relative_url }})
-
-![ClickBench Q15 hot time vs average package power]({{ '/images/clickbench-leaderboard-q15-scatter.png' | relative_url }})
-
-
-<!-- clickbench-leaderboard-h8-power:end -->
 
 
 

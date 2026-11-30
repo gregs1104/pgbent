@@ -72,6 +72,8 @@ JOULES_BEGIN = "<!-- clickbench-leaderboard-joules:begin -->"
 JOULES_END = "<!-- clickbench-leaderboard-joules:end -->"
 H8_BEGIN = "<!-- clickbench-leaderboard-h8-power:begin -->"
 H8_END = "<!-- clickbench-leaderboard-h8-power:end -->"
+DETAIL_BEGIN = "<!-- clickbench-leaderboard-detail:begin -->"
+DETAIL_END = "<!-- clickbench-leaderboard-detail:end -->"
 TRACES_BEGIN = "<!-- clickbench-leaderboard-traces:begin -->"
 TRACES_END = "<!-- clickbench-leaderboard-traces:end -->"
 
@@ -473,9 +475,11 @@ def h8_scatter_markdown(queries: list[int]) -> str:
     h8_only = [q for q in queries if q in H8_ONLY]
     parts = [
         f"{H8_BEGIN}\n",
-        "**Hard-query platform scatters** — hot time vs average package watts "
-        "on twilight / court / abbey. Y is inverted so **faster is up**; left is "
-        "cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15.\n",
+        "---\n",
+        "## Hard-query platform scatters\n",
+        "Hot time vs average package watts on twilight / court / abbey. "
+        "Y is inverted so **faster is up**; left is cooler. **cb-h4** is "
+        "Q19/33/34/35; **cb-h8** adds Q6/13/14/15.\n",
         "On the queries that take a while on every system (Q19/Q33/Q34/Q35), "
         "the M4 Max can lead at much lower power (Q19/Q33), while others are "
         "low power but not competitive (Q34/Q35).\n",
@@ -497,6 +501,25 @@ def h8_scatter_markdown(queries: list[int]) -> str:
         )
     parts.append(f"\n{H8_END}")
     return "\n".join(parts)
+
+
+def detail_markdown(df: pd.DataFrame) -> str:
+    """Full per-query hot table — appendix after the hard-query story."""
+    detail_cols = ["q"] + [SHORT_CPU[s] for s in SERVERS]
+    detail_rows = [
+        {
+            "q": int(r["q"]),
+            **{SHORT_CPU[s]: fmt_hot(r[s]) for s in SERVERS},
+        }
+        for _, r in df.iterrows()
+    ]
+    return (
+        f"{DETAIL_BEGIN}\n\n"
+        f"## Hot by query\n\n"
+        f"Per-query hot times in seconds (`min(try2, try3)`, lower better).\n\n"
+        f"{markdown_table(detail_rows, detail_cols)}\n\n"
+        f"{DETAIL_END}"
+    )
 
 
 def block_markdown(
@@ -547,16 +570,7 @@ def block_markdown(
         for server in SERVERS
     ]
 
-    detail_cols = ["q"] + [SHORT_CPU[s] for s in SERVERS]
-    detail_rows = [
-        {
-            "q": int(r["q"]),
-            **{SHORT_CPU[s]: fmt_hot(r[s]) for s in SERVERS},
-        }
-        for _, r in df.iterrows()
-    ]
-
-    # Suite → score-vs-watts → per-query hot table.
+    # Suite → score-vs-watts (per-query table is DETAIL after hard scatters).
     return (
         f"{BLOCK_BEGIN}\n\n"
         f"Face hot times on **twilight** / **court** / **abbey** "
@@ -570,8 +584,6 @@ def block_markdown(
         f"**Suite**\n\n"
         f"{markdown_table(summary_rows, summary_cols)}\n\n"
         f"{watts_section_body(watts_pts)}\n\n"
-        f"**Hot by query** (seconds)\n\n"
-        f"{markdown_table(detail_rows, detail_cols)}\n\n"
         f"{BLOCK_END}"
     )
 
@@ -645,6 +657,7 @@ def main() -> None:
     text = args.page.read_text(encoding="utf-8")
     text = migrate_legacy_markers(text)
     text = ensure_marked_section(text, H8_BEGIN, H8_END, BLOCK_END)
+    text = ensure_marked_section(text, DETAIL_BEGIN, DETAIL_END, H8_END)
 
     text = replace_marked_block(
         text, BLOCK_BEGIN, BLOCK_END, block_markdown(hot, power, pts)
@@ -652,6 +665,7 @@ def main() -> None:
     text = replace_marked_block(
         text, H8_BEGIN, H8_END, h8_scatter_markdown(h8_queries)
     )
+    text = replace_marked_block(text, DETAIL_BEGIN, DETAIL_END, detail_markdown(hot))
 
     regen = (
         "Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR=\"$PWD/.matplotlib-cache\" "
