@@ -8,8 +8,8 @@ SELECT
   substring(server_version FROM 'PostgreSQL ([0-9]+)') AS ver,
   clients AS procs,
   scale AS ncache,
-  multi AS shift,
   pg_size_pretty(dbsize) AS dbsize,
+  multi AS tier,
   round((artifacts->'overall')::numeric/60/60,2) AS hours,
   round((artifacts->'node_count')::numeric / (
               (artifacts->'relation_seconds')::numeric +
@@ -37,8 +37,8 @@ SELECT
   --test,
   clients AS procs,
   scale AS ncache,
-  multi AS shift,
   pg_size_pretty(dbsize) AS dbsize,
+  multi AS tier,
   --round((artifacts->'overall')::numeric,0) AS overall_sec,
   --round((artifacts->'planet_osm_polygon')::numeric,0) AS polygon_sec,
   --round((artifacts->'planet_osm_line')::numeric,0) AS line_sec,
@@ -81,7 +81,7 @@ SELECT
   conn_method AS conn,
   substring(server_version FROM 'PostgreSQL ([0-9]+)') AS ver,
   --clients AS procs,
-  --multi AS shift,
+  --multi AS tier,
   --scale AS ncache,
   pg_size_pretty(dbsize) AS dbsize,
   round((artifacts->'overall')::numeric/60/60,2) AS hrs,

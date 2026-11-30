@@ -14,6 +14,8 @@ The osm2pgsql loading program populates the entire Open Street Map planet data s
 
 This load does not benefit very much from larger core or socket counts. Relation building is the hard CPU phase and it does not fill a second CCD or a second socket; extra cores mostly add package watts. The 9600X→9950X swap barely moved OSM score. Where ARM still trails, it has been desktop platform I/O path issues rather than the chips themselves — see [ARM random read vs x86]({{ '/studies/arm-random-read-vs-x86/' | relative_url }}).
 
+On Darwin, `tests.multi` for `osm2pgsql%` scripts is the **I/O throttle tier**, not the old index bit-shift: **0** = unclamped (`pg_ctl` / tier 0), **1** = Homebrew `brew services` clamp (tier 1). Set `MULTI` in `params` to match how Postgres was started. Linux hosts leave `MULTI=0`. See [macOS LaunchAgent I/O class]({{ '/platform/darwin/' | relative_url }}).
+
 ![osm2pgsql workload](/images/twilight-1494-read-write.png)
 
 pgbench grids ran out of work that could saturate modern SSD ([PG13 random-read check](https://www.crunchydata.com/blog/postgresql-13-upgrade-and-performance-check-on-ubuntu-debian)); the planet load is the write/checkpoint gear change. The series is on [Greg Smith’s Crunchy author page](https://www.crunchydata.com/blog/author/greg-smith). Recent OSM results: [Loading the World](https://www.crunchydata.com/blog/loading-the-world-openstreetmap-import-in-under-4-hours), [talk](https://www.youtube.com/watch?v=BCMnu7xay2Y), [social](https://x.com/postgresperf/status/1858905975446556876). That runs via pgbent's arbitrary workload interface. Classic shell scripting; no pgbench.

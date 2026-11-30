@@ -21,7 +21,10 @@ BENCHBIN=$BASEDIR/util/osm-importer
 SCRIPT="osm2pgsql-1.6"
 TESTDB="gis"
 SKIPINIT=1
-MULTI=5
+# For osm2pgsql*, tests.multi stores Darwin I/O throttle tier (not the old
+# index bit-shift). 0 = tier 0 / unclamped (pg_ctl); 1 = tier 1 / brew clamp.
+# Linux and other hosts: leave 0.
+MULTI=0
 RECOVERY=3600
 NODES_FILE=nodes.db
 PLANET_FILE="~/osm/planet-latest.osm.pbf"
