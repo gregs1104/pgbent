@@ -40,6 +40,43 @@ pg_ctl -D /opt/homebrew/var/postgresql@18 -l logfile -w start
 
 A custom LaunchDaemon/Agent without the utility clamp is fine; the Homebrew one is not.
 
+### Where the clamp comes from
+
+Homebrew does **not** ship a separate “apply I/O throttle” step in `brew services`. The path is LaunchAgent generation plus launchd’s defaults:
+
+1. **`Homebrew::Service#to_plist`** (`Library/Homebrew/service.rb`) writes a LaunchAgent under `~/Library/LaunchAgents/`. If the formula set `process_type`, that becomes the plist key **`ProcessType`** (`Background` / `Standard` / `Interactive` / `Adaptive`). Homebrew’s own comment there notes that database services can use `ProcessType Interactive` so they are not under resource limits.
+2. **`postgresql@N` does not set `process_type`.** Its `service do` block only specifies `run`, `environment_variables`, `keep_alive`, log paths, `stop_timeout`, and `working_dir`. The installed `sh.brew.postgresql@N.plist` therefore has **no `ProcessType` key**.
+3. **launchd / XNU apply the utility class.** A user LaunchAgent without `ProcessType` lands in the observed `THREAD_QOS_UTILITY` clamp → I/O throttle **tier 1**. Brew omitted the priority knob; the OS filled in the default.
+
+So the clamp is not an explicit brew throttle flag — it is the absence of `ProcessType` on a LaunchAgent that launchd treats as background work.
+
+### Who actually sets `process_type`?
+
+A sweep of current `homebrew-core` found only **four** formulae that call `process_type` at all:
+
+| Formula | Setting | Notes |
+|---------|---------|--------|
+| `gitlab-runner` | `:interactive` | Hardcoded in `service do` |
+| `mpd` | `:interactive` | Hardcoded (needs realtime-ish audio) |
+| `vnstat` | `:background` | Hardcoded (explicit background daemon) |
+| `dnscrypt-proxy` | `:background` | Hardcoded |
+
+None of the usual database formulae do — checked `postgresql@N`, `mysql` / `mysql@8.x`, `mariadb` (and versioned variants), `redis`, `valkey`, `neo4j`, `etcd`, `memcached`, `questdb`. They leave `process_type` unset and inherit the same LaunchAgent utility default as Postgres.
+
+Those four also do **not** expose a user knob: there is no `brew services start --process-type=…`, and their app config files (`mpd.conf`, `vnstat.conf`, `dnscrypt-proxy.toml`) do not control LaunchAgent `ProcessType`. The value is baked into the formula’s `service do` block when the plist is generated. Homebrew’s DSL comment that database services *could* use `ProcessType Interactive` is still unused by the DB packages themselves.
+
+A natural brew-shaped fix is an **environment override** when the plist is written — Homebrew already uses `HOMEBREW_SERVICES_*` knobs (e.g. `HOMEBREW_SERVICES_NO_DOMAIN_WARNING`). Something like `HOMEBREW_SERVICES_PROCESS_TYPE=interactive` (applied in `Homebrew::Service#to_plist` / `#process_type`, overriding the formula default or filling in when unset) would unclamp **every** formula that omits `process_type` — Postgres, MySQL/MariaDB, Redis/Valkey, and the rest — without patching each formula or abandoning `brew services`. Formula-level defaults (`process_type :interactive` on DB packages) remain a nice complement; the ENV is the one-knob farm/operator fix.
+
+That is a **core `brew` / services** change, not a quiet formula tweak — high profile enough to need a clear performance brief. The Relations evidence above is the justification: same binary and durable face, stock `brew services` vs `pg_ctl`, ~**1.43×** Relations/s and the select-scatter-64 gains in the summary table. Index wall time is a separate story; this knob is about not putting LaunchAgent database work in the utility I/O class by default.
+
+### What to do about it
+
+| Audience | Action |
+|----------|--------|
+| **Operators / benchmarks now** | Prefer **`pg_ctl`** (tier 0 recipe above) for Relations-shaped loads, SELECT scatter, and any work you need to compare fairly to Linux. Stamp `MULTI=0` or `1` on OSM runs. Do not treat stock `brew services` Postgres as the same I/O class as a login-shell `pg_ctl`. |
+| **DIY LaunchAgent** | Keep using `brew services`-style management only if the plist sets **`ProcessType` to `Interactive`** (or otherwise avoids the utility clamp). A hand-written agent without that clamp is fine; the stock Homebrew one is not. |
+| **Right long-term fix** | Upstream Homebrew: a **`HOMEBREW_SERVICES_PROCESS_TYPE`** (or similar) override when generating the LaunchAgent, plus optionally defaulting Postgres/`mysql`/etc. to `:interactive`. Until that exists, `pg_ctl` remains the reliable unclamp. |
+
 ### Which tier is running?
 
 `brew services list` only tells you whether Homebrew *thinks* the LaunchAgent is loaded. Confirm on the live postmaster:

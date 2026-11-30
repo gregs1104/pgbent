@@ -666,6 +666,9 @@ OSM, GB7 as applicable). **Darwin I/O-class (QoS) closed (2026-11-20):**
 unclamp is required for Relations/scatter; it is **not** by itself a fix
 for OSM index wall time. **Open follow-up:** Study 5 — OSM index maint shape on Abbey
 **tier 0** and on Linux (do not re-open brew-tier matrices).
+**Desired Homebrew fix (not farm matrix):** extend `brew services` options so
+the LaunchAgent I/O/QoS tier is adjustable — right long-term fix vs forever
+`pg_ctl` on Abbey (see `docs/platform/darwin.md`).
 **OS cutover next** (siren + twilight only).
 
 ### OS cutover (after the wrap)
@@ -1168,7 +1171,7 @@ Aim for **at least three finished runs** on a given config before judging the re
 | OSM planet load (loop) | `wl/osm-import`, then `nohup util/repeat-gis &` | `osm2pgsql%` |
 | OSM one-shot | `util/newgis` (if needed), then `nohup ./runset &` — not `repeat-gis` + `complete` | `osm2pgsql%` |
 | ClickBench | `wl/clickbench`, then `wl/clickbench-pair` (or per-phase `./runset`) | `clickbench-load` / `clickbench` |
-| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`) | `cb-1` … `cb-43` |
+| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`; runs `util/clickbench scripts`) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
 | pgbench SELECT grid | `wl/select-grid && ./runset` | `select` |
 | pgbench init (build time) | Recorded automatically by `runset` before each scale when `NEWINIT=1` | `:-i%` |
 | Single point | `./benchwarmer <clients>` | as configured |
@@ -1203,10 +1206,13 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
      `max_parallel_maintenance_workers` (and indexes if using an indexed face).
    - **`clickbench`** — queries only on existing `hits`; emit 43×
      `[t1, t2, t3],`. Stresses `max_parallel_workers_per_gather`.
-   - **`cb-N`** — one query as its own tests row (`tests/cb-N.sql` stub;
-     BENCHBIN runs line N from `queries.sql`). Default one untimed warmup
+   - **`cb-N`** — one query as its own tests row. `tests/cb-N.sql` is
+     **gitignored** and written by `util/clickbench scripts` from
+     `CLICKBENCH_DIR` (do not commit; regenerating would dirty farm trees).
+     BENCHBIN runs line N from `queries.sql`. Default one untimed warmup
      then timed tries — hot face ladder / work_mem grids. Driver:
-     `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35).
+     `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35; runs `scripts`
+     first).
    - CLI `run` still does both for smoke; **studies use the split**.
    - Driver: `wl/clickbench` prepares sources + `newset`; `wl/clickbench-pair`
      runs load then query in the same set (like `NEWINIT=1` then SELECT).

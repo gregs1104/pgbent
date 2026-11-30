@@ -22,6 +22,10 @@ if [ -z "${BENCHBIN}" ] || [ ! -x "${BENCHBIN}" ]; then
   exit 1
 fi
 
+# Local gitignored tests/cb-N.sql (from CLICKBENCH_DIR); keeps farm trees clean.
+CLICKBENCH_DIR="${CLICKBENCH_DIR:-$HOME/sources/clickbench}" \
+  "$BENCHBIN" scripts
+
 # Default: cb-h4 faces. Override with QUERIES="…" (1-based numbers).
 QUERIES="${QUERIES:-19 33 34 35}"
 

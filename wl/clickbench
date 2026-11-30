@@ -41,6 +41,8 @@ echo 'SCRIPT="clickbench"' >> params
 mkdir -p "$CLICKBENCH_DIR"
 CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" install
 CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" fetch
+# install already runs scripts; re-run is cheap if queries.sql present
+CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" scripts
 
 ./newset "ClickBench"
 #./runset

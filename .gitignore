@@ -12,3 +12,7 @@ __pycache__/
 
 # Local-only WIP staging (drafts, intros, notes) — never commit
 /private/
+
+# ClickBench per-query scripts — generated locally from CLICKBENCH_DIR
+# (CC BY-NC-SA 4.0; not redistributed). See util/clickbench scripts.
+/tests/cb-*.sql

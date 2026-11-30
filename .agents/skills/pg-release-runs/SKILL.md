@@ -666,6 +666,9 @@ OSM, GB7 as applicable). **Darwin I/O-class (QoS) closed (2026-11-20):**
 unclamp is required for Relations/scatter; it is **not** by itself a fix
 for OSM index wall time. **Open follow-up:** Study 5 — OSM index maint shape on Abbey
 **tier 0** and on Linux (do not re-open brew-tier matrices).
+**Desired Homebrew fix (not farm matrix):** extend `brew services` options so
+the LaunchAgent I/O/QoS tier is adjustable — right long-term fix vs forever
+`pg_ctl` on Abbey (see `docs/platform/darwin.md`).
 **OS cutover next** (siren + twilight only).
 
 ### OS cutover (after the wrap)
@@ -1168,7 +1171,7 @@ Aim for **at least three finished runs** on a given config before judging the re
 | OSM planet load (loop) | `wl/osm-import`, then `nohup util/repeat-gis &` | `osm2pgsql%` |
 | OSM one-shot | `util/newgis` (if needed), then `nohup ./runset &` — not `repeat-gis` + `complete` | `osm2pgsql%` |
 | ClickBench | `wl/clickbench`, then `wl/clickbench-pair` (or per-phase `./runset`) | `clickbench-load` / `clickbench` |
-| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`) | `cb-1` … `cb-43` |
+| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`; runs `util/clickbench scripts`) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
 | pgbench SELECT grid | `wl/select-grid && ./runset` | `select` |
 | pgbench init (build time) | Recorded automatically by `runset` before each scale when `NEWINIT=1` | `:-i%` |
 | Single point | `./benchwarmer <clients>` | as configured |
