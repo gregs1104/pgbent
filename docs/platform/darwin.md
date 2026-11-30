@@ -83,7 +83,9 @@ Backends inherit the postmaster’s effective policy. Spot-check one with `pgrep
 
 ## Verdict (closed 2026-11-21)
 
-**Unclamping I/O class is not a free win for the whole OSM load.** Keep the operator recipe (prefer `pg_ctl` / tier 0 over stock `brew services`) for Relations-shaped random reads and SELECT scatter. Do **not** expect it to fix planet **index** wall time or board score by itself. No further Abbey I/O-class / REINDEX chase unless a new question opens.
+**Unclamping I/O class is not a free win for the whole OSM load.** Keep the operator recipe (prefer `pg_ctl` / tier 0 over stock `brew services`) for Relations-shaped random reads and SELECT scatter. Do **not** expect it to fix planet **index** wall time or board score by itself. No further brew-vs-`pg_ctl` / REINDEX chase.
+
+**Follow-up (open):** a **small tier-0 Mac probe** is enough to see if PG18 can regain PG17-like index builds — lead candidate is the old shape (`maintenance_work_mem=20GB`, **2** maint workers). The I/O-tier discovery reset prior macOS assumptions; Relations need unclamp, indexes still need retuning. Full Linux maint sweeps (Study 5 optional) only if that Mac probe is interesting.
 
 | probe | result |
 |-------|--------|

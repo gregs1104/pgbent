@@ -662,10 +662,11 @@ are in `submission`. Pre-upgrade GB7 banked. **Twilight PG18 SELECT faces
 done (2026-11-19):** set **153** — sockets prepared **826633** @64 (vs
 set **119** PG19 **838453**); `select-history` has 13600K 18→19.
 **2026-11-19 — pre-OS wrap closed for court / siren / twilight** (SELECT,
-OSM, GB7 as applicable). **Darwin I/O-class investigation closed
-(2026-11-20):** unclamp helps Relations/scatter; **not** a free win for
-OSM indexes / overall score — do not chase further (set **21** may finish
-as confirmation only). **OS cutover next** (siren + twilight only).
+OSM, GB7 as applicable). **Darwin I/O-class (QoS) closed (2026-11-20):**
+unclamp is required for Relations/scatter; it is **not** by itself a fix
+for OSM index wall time. **Open follow-up:** Study 5 — OSM index maint shape on Abbey
+**tier 0** and on Linux (do not re-open brew-tier matrices).
+**OS cutover next** (siren + twilight only).
 
 ### OS cutover (after the wrap)
 
@@ -725,10 +726,11 @@ boxes.
 4. `./newset` with an OS-vintage batch so assembly can split pre/post OS.
 
 Hands-on on siren (no agent SSH). Agent SSH twilight. **Court** is done
-for this wrap (no OS upgrade in this pass). **Abbey / Darwin I/O-class
-closed** — not a cutover blocker; no further class/REINDEX matrix. `super` already showed a 24.04 vs
-26.04 SELECT drop and then died — treat an OS retest as environment
-until a second host agrees.
+for this wrap (no OS upgrade in this pass). **Abbey QoS clamp chase
+closed** — not a cutover blocker; no further brew-vs-`pg_ctl` matrix.
+Index retune on tier 0 is Study 5 (separate). `super` already showed a
+24.04 vs 26.04 SELECT drop and then died — treat an OS retest as
+environment until a second host agrees.
 
 **Execution.** Once a study’s matrix is written down here (and any conf fragments
 are in git), Greg points the agent at **twilight** to run it. Repeat / validate
@@ -837,6 +839,38 @@ fixed durable + buffer/cache baseline — one GUC at a time, same set — watchi
 index-phase throughput and whether larger values revive the PG18-era
 parallel-maintenance pain. Do not mix this sweep with durability, checksums, or
 `shared_buffers` changes.
+
+### Study 5: OSM index maint shape — Darwin tier 0 + Linux (open 2026-11-30)
+
+**Scope honesty.** This may never run as a full matrix. A **small Abbey/Mac
+pass on tier 0** is enough to learn whether PG18 can get back near PG17’s
+faster index-build history. Linux (more workers, or fewer with much more
+maint mem, toward the ~14 GB/s Gen5 ceiling) is optional follow-on if that
+Mac probe is interesting — not a prerequisite.
+
+**Premise.** Abbey: unclamping (`pg_ctl` / `tests.multi=0`) is the **only**
+fix for the Relations problem — keep tier 0 for all further Abbey OSM.
+The I/O-tier discovery reset the mental model of macOS: brew clamp was
+quietly handicapping Relations-shaped work, so prior “Mac is slow at X”
+reads need re-checking on tier 0. Indexes are the remaining sore spot —
+PG17 was a competitive index-building platform on Abbey; PG18 is not, even
+after fair `OSMNODECACHE=75000` redos (8 GB×workers=8 / 100 GB WAL vs PG17’s
+20 GB / 2 workers / 256 GB WAL). ClickBench text-sort cliffs also show
+Darwin can be expensive at sorting; index builds may need a different
+shape than Linux defaults.
+
+**Minimum Mac probe (do this first).** Tier 0, fast face, `OSMNODECACHE=75000`,
+`MULTI=0`: restore **PG17-shaped maint** — `max_parallel_maintenance_workers=2`
+and `maintenance_work_mem=20GB`. Compare index wall / `index_kips` /
+line+poly seconds / overall hours to PG17 cells and to set **29** (tier 0,
+workers=8, maint 8 GB). One clean run (cool disk if needed) answers whether
+the old shape still works under unclamp.
+
+**Optional / later.** WAL 256 GB ± `checkpoint_timeout=60min` on Abbey;
+Linux maint sweeps on twilight (workers **>8**, or fewer with much more
+`maintenance_work_mem`) aimed at index-phase write peaks toward the
+[rated Gen5 ceiling](docs/platform/disks.md) (~14–15 GB/s; PG17 stalled
+~11 GB/s). Do not mix brew clamp back into Abbey OSM work.
 
 ### Recorded setup: court, PostgreSQL 18 via PGDG (arm64, 2026-10-15)
 
