@@ -10,6 +10,10 @@ __pycache__/
 # Local secrets (Slack webhook, etc.) — sourced after ./config when present
 /config.local
 
+# Local run workspace — rewritten by wl/* / pgsysinfo; do not commit farm pins
+/params
+/params.orig
+
 # Local-only WIP staging (drafts, intros, notes) — never commit
 /private/
 
