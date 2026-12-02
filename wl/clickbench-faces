@@ -9,7 +9,7 @@
 #   SCRIPT=clickbench-load ./runset
 #   wl/clickbench-faces      # default: cb-h4 Q19/33/34/35
 #   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # cb-h8
-#   QUERIES="$(seq 1 43)" wl/clickbench-faces
+#   wl/clickbench-faces all  # Q1..Q43 (also QUERIES=all)
 #
 # Each query is its own tests row (cb-N). util/clickbench does one untimed
 # warmup then CLICKBENCH_TRIES timed runs (default 3).
@@ -26,8 +26,17 @@ fi
 CLICKBENCH_DIR="${CLICKBENCH_DIR:-$HOME/sources/clickbench}" \
   "$BENCHBIN" scripts
 
-# Default: cb-h4 faces. Override with QUERIES="…" (1-based numbers).
+# Default: cb-h4 faces. Override with QUERIES="…" (1-based numbers) or "all".
+# Positional "all" is the same as QUERIES=all.
+if [ "${1:-}" = "all" ]; then
+  QUERIES=all
+fi
 QUERIES="${QUERIES:-19 33 34 35}"
+case "$QUERIES" in
+  all|ALL)
+    QUERIES="$(seq 1 43)"
+    ;;
+esac
 
 cp params params.orig
 for q in $QUERIES; do

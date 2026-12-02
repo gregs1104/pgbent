@@ -1171,7 +1171,7 @@ Aim for **at least three finished runs** on a given config before judging the re
 | OSM planet load (loop) | `wl/osm-import`, then `nohup util/repeat-gis &` | `osm2pgsql%` |
 | OSM one-shot | `util/newgis` (if needed), then `nohup ./runset &` — not `repeat-gis` + `complete` | `osm2pgsql%` |
 | ClickBench | `wl/clickbench`, then `wl/clickbench-pair` (or per-phase `./runset`) | `clickbench-load` / `clickbench` |
-| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES="19 33 34 35"` or `seq 1 43`; runs `util/clickbench scripts`) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
+| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35; `all` or `QUERIES=all` for Q1–43; runs `util/clickbench scripts`) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
 | pgbench SELECT grid | `wl/select-grid && ./runset` | `select` |
 | pgbench init (build time) | Recorded automatically by `runset` before each scale when `NEWINIT=1` | `:-i%` |
 | Single point | `./benchwarmer <clients>` | as configured |
