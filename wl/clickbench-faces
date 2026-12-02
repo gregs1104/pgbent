@@ -3,6 +3,8 @@
 #
 # Expects an existing clickbench DB (wl/clickbench + clickbench-load first)
 # and params already carrying BENCHBIN / TESTDB / CLICKBENCH_DIR.
+# Uses ./benchwarmer 1 (like wl/multis) so every cb-N lands in the current
+# set — no per-query ./runset / Slack notify / webreport.
 #
 # Usage:
 #   wl/clickbench            # install/fetch/newset (once)
@@ -46,7 +48,10 @@ for q in $QUERIES; do
   fi
   cp params.orig params
   echo "SCRIPT=\"cb-${q}\"" >> params
-  ./runset
+  ./benchwarmer 1
 done
 cp params.orig params
 echo "clickbench-faces: finished queries: $QUERIES"
+# One Slack ping for the whole ladder (not per cb-N like ./runset).
+n=$(echo "$QUERIES" | wc -w | tr -d ' ')
+util/notify-done done "clickbench-faces done ($n queries)"

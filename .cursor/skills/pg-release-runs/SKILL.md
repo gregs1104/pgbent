@@ -1171,7 +1171,7 @@ Aim for **at least three finished runs** on a given config before judging the re
 | OSM planet load (loop) | `wl/osm-import`, then `nohup util/repeat-gis &` | `osm2pgsql%` |
 | OSM one-shot | `util/newgis` (if needed), then `nohup ./runset &` — not `repeat-gis` + `complete` | `osm2pgsql%` |
 | ClickBench | `wl/clickbench`, then `wl/clickbench-pair` (or per-phase `./runset`) | `clickbench-load` / `clickbench` |
-| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35; `all` or `QUERIES=all` for Q1–43; runs `util/clickbench scripts`) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
+| ClickBench faces | after load: `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35; `all` or `QUERIES=all` for Q1–43; `benchwarmer 1` per query into current set) | `cb-1` … `cb-43` (`tests/cb-*.sql` gitignored, generated locally) |
 | pgbench SELECT grid | `wl/select-grid && ./runset` | `select` |
 | pgbench init (build time) | Recorded automatically by `runset` before each scale when `NEWINIT=1` | `:-i%` |
 | Single point | `./benchwarmer <clients>` | as configured |
@@ -1212,7 +1212,7 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
      BENCHBIN runs line N from `queries.sql`. Default one untimed warmup
      then timed tries — hot face ladder / work_mem grids. Driver:
      `wl/clickbench-faces` (`QUERIES` default Q19/33/34/35; `all` for Q1–43;
-     runs `scripts` first).
+     `benchwarmer 1` per query; runs `scripts` first).
    - CLI `run` still does both for smoke; **studies use the split**.
    - Driver: `wl/clickbench` prepares sources + `newset`; `wl/clickbench-pair`
      runs load then query in the same set (like `NEWINIT=1` then SELECT).
