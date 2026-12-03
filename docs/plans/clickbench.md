@@ -21,8 +21,8 @@ hard-query platform scatters on
 
 ## Next
 
-- [ ] **AMD face** — run the same `work_mem=16GB` pin on the AMD server and fold it into the leaderboard / scatters (board is incomplete without it).
-- [ ] **Q14 Darwin profile** — DTrace / Instruments on abbey for Q14 (worst Mac cliff; Darwin clears **10×+** the Linux hot time). That is the main follow-on after the AMD cell lands or in parallel if AMD is blocked.
+- [x] **AMD face (siren)** — set **122** on the board (`R5 9600X`); local pin is **work_mem=1GB** + parallel=8/jit=off. Still want a matching **work_mem=16GB** rerun before calling the AMD cell final.
+- [ ] **Q14 Darwin profile** — DTrace / Instruments on abbey for Q14 (worst Mac cliff; Darwin clears **10×+** the Linux hot time).
 
 ## Notes
 

@@ -11,14 +11,15 @@ WITH face_sets AS (
       PARTITION BY ts.server
       ORDER BY
         CASE
-          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 0
-          WHEN ts.info = 'ClickBench faces — all 43 hot, work_mem=16GB' THEN 1
-          ELSE 2
+          WHEN ts.info LIKE '%work_mem=16GB%' AND ts.info LIKE '%parallel=8/jit=off%' THEN 0
+          WHEN ts.info LIKE '%work_mem=16GB%' THEN 1
+          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 2
+          ELSE 3
         END,
         ts.set DESC
     ) AS rn
   FROM testset ts
-  WHERE ts.info LIKE 'ClickBench faces — all 43 hot, work_mem=16GB%'
+  WHERE ts.info LIKE 'ClickBench faces — all 43 hot%'
 ),
 faces AS (
   SELECT

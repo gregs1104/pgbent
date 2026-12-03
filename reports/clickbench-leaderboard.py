@@ -2,7 +2,7 @@
 """
 ClickBench leaderboard: Performance vs. Power.
 
-Writes the three-server face hot table (work_mem=16GB) into
+Writes the farm face hot table into
 docs/leaderboards/clickbench-performance-power.md, plus:
   - suite average / peak package watts across the 43 faces
   - score vs average-watts scatter (prefer avg W over package energy)
@@ -77,15 +77,17 @@ DETAIL_END = "<!-- clickbench-leaderboard-detail:end -->"
 TRACES_BEGIN = "<!-- clickbench-leaderboard-traces:begin -->"
 TRACES_END = "<!-- clickbench-leaderboard-traces:end -->"
 
-# Display order: Intel → Spark → Mac (hot table + Suite).
-SERVERS = ("twilight", "court", "abbey")
+# Display order: Intel → AMD → Spark → Mac (hot table + Suite).
+SERVERS = ("twilight", "siren", "court", "abbey")
 SHORT_CPU = {
     "twilight": "i5-13600K",
+    "siren": "R5 9600X",
     "court": "NVIDIA P4242",
     "abbey": "M4 Max",
 }
 FULL_CPU = {
     "twilight": "i5-13600K",
+    "siren": "R5 9600X",
     "court": "NVIDIA P4242",
     "abbey": "Apple M4 Max Studio",
 }
@@ -101,6 +103,7 @@ WATTS_LABEL_OVERRIDES = {
     "M4 Max": LabelOffset(0, 16, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -16, ha="center", va="top"),
     "i5-13600K": LabelOffset(-16, 0, ha="right", va="center"),
+    "R5 9600X": LabelOffset(16, 0, ha="left", va="center"),
 }
 
 # Short labels on the crowded Apple-cliff queries.
@@ -108,6 +111,7 @@ H8_SCATTER_LABEL_OVERRIDES = {
     "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -14, ha="center", va="top"),
     "i5-13600K": LabelOffset(-12, 0, ha="right", va="center"),
+    "R5 9600X": LabelOffset(12, 0, ha="left", va="center"),
 }
 
 # Per-query overrides when Linux faces sit too close for the defaults.
@@ -118,17 +122,20 @@ H8_SCATTER_LABEL_OVERRIDES_BY_Q: dict[int, dict[str, LabelOffset]] = {
         "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
         "NVIDIA P4242": LabelOffset(-28, 0, ha="right", va="center"),
         "i5-13600K": LabelOffset(0, 24, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
     },
     # Q34/Q35: open lane left of NVIDIA; Intel above (not left into NVIDIA).
     34: {
         "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
         "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
         "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
     },
     35: {
         "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
         "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
         "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
     },
 }
 
@@ -391,8 +398,8 @@ def watts_section_body(pts: pd.DataFrame) -> str:
     """Chart + notes for the suite score-vs-watts scatter (no markers)."""
     takeaway = watts_takeaway(pts)
     body = (
-        "Speed vs average package power for the published face pins "
-        "(`work_mem=16GB`). **Score** is `1000 / geomean(hot)` over all 43; "
+        "Speed vs average package power for the published face pins. "
+        "**Score** is `1000 / geomean(hot)` over all 43; "
         "**average watts** is the mean of the owned 1-second package collectors "
         "across those faces (preferred over package energy for this board)."
     )
@@ -501,7 +508,7 @@ def h8_scatter_markdown(queries: list[int]) -> str:
         f"{H8_BEGIN}\n",
         "---\n",
         "## Hard-query platform scatters\n",
-        "Hot time vs average package watts on twilight / court / abbey. "
+        "Hot time vs average package watts on twilight / siren / court / abbey. "
         "Y is inverted so **faster is up**; left is cooler. **cb-h4** is "
         "Q19/33/34/35; **cb-h8** adds Q6/13/14/15.\n",
         "On the queries that take a while on every system (Q19/Q33/Q34/Q35), "
@@ -597,8 +604,8 @@ def block_markdown(
     # Suite → score-vs-watts (per-query table is DETAIL after hard scatters).
     return (
         f"{BLOCK_BEGIN}\n\n"
-        f"Face hot times on **twilight** / **court** / **abbey** "
-        f"(`work_mem=16GB`, {set_note}). "
+        f"Face hot times on **twilight** / **siren** / **court** / **abbey** "
+        f"({set_note}). "
         f"**Hot** is `min(try2, try3)` seconds (lower better). "
         f"**score** is `round(1000 / geomean(hot))` over all 43; "
         f"**cb-h4** / **cb-h8** sum hard-part hot seconds "

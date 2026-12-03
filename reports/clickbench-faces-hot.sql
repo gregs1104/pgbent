@@ -1,7 +1,7 @@
--- Per-query hot seconds (min(try2, try3)) from work_mem=16GB ClickBench faces.
--- One row per query; columns are the three farm servers under study.
--- Prefer abbey's fairness pin (parallel=8 / jit=off); keep older 16GB faces
--- as evidence but do not publish them as the comparison pin.
+-- Per-query hot seconds (min(try2, try3)) from ClickBench faces.
+-- One row per query; columns are the farm servers under study.
+-- Prefer work_mem=16GB + parallel=8/jit=off; allow other work_mem faces
+-- (e.g. siren 1GB) when that is the only pin on a host.
 
 WITH face_sets AS (
   SELECT
@@ -12,14 +12,15 @@ WITH face_sets AS (
       PARTITION BY ts.server
       ORDER BY
         CASE
-          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 0
-          WHEN ts.info = 'ClickBench faces — all 43 hot, work_mem=16GB' THEN 1
-          ELSE 2
+          WHEN ts.info LIKE '%work_mem=16GB%' AND ts.info LIKE '%parallel=8/jit=off%' THEN 0
+          WHEN ts.info LIKE '%work_mem=16GB%' THEN 1
+          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 2
+          ELSE 3
         END,
         ts.set DESC
     ) AS rn
   FROM testset ts
-  WHERE ts.info LIKE 'ClickBench faces — all 43 hot, work_mem=16GB%'
+  WHERE ts.info LIKE 'ClickBench faces — all 43 hot%'
 ),
 faces AS (
   SELECT
@@ -40,9 +41,11 @@ SELECT
   q,
   round(max(hot_s) FILTER (WHERE server = 'court')::numeric, 3) AS court,
   round(max(hot_s) FILTER (WHERE server = 'twilight')::numeric, 3) AS twilight,
+  round(max(hot_s) FILTER (WHERE server = 'siren')::numeric, 3) AS siren,
   round(max(hot_s) FILTER (WHERE server = 'abbey')::numeric, 3) AS abbey,
   max(set) FILTER (WHERE server = 'court') AS court_set,
   max(set) FILTER (WHERE server = 'twilight') AS twilight_set,
+  max(set) FILTER (WHERE server = 'siren') AS siren_set,
   max(set) FILTER (WHERE server = 'abbey') AS abbey_set
 FROM faces
 GROUP BY q
