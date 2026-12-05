@@ -136,6 +136,38 @@ Backends inherit the postmaster’s effective policy. Spot-check one with `pgrep
 
 **Disk fill is a separate flaw.** When the Data volume is short on free space, Abbey OSM index builds can collapse into **>11 h** runs that are not fair comparisons. Set **11** tests **67** and **68** (~11.1 h, scores 268/270) were that pattern and have been **ejected** from the results DB. Keep headroom before a planet load. Slow indexes on the durable unclamped face (~40k s on **15**/**16**/**21**, including cool-disk and clean-disk retries) are **not** that fill cliff — they are the real cost of this face on Darwin.
 
+### Open: index builds vs Darwin I/O throttle (overcorrection?)
+
+Hypothesis for the flat index story: **brew’s utility clamp** is a steady soft limit (tier 1). **Unclamped** (`pg_ctl` / tier 0) may issue enough sustained maint I/O that Darwin’s throttle engages and **overcorrects**, so CREATE INDEX wall time lands near the clamped case even though resting `taskinfo` says IMPORTANT. Relations (more random-read shaped) still show a clean unclamp win; btree build may be the path that trips the limiter.
+
+Background on how Darwin I/O throttling works and how a corner case was dissected:
+[Throttling (Matt Jacobson, 2022)](https://mjacobson.net/blog/2022-02-throttling.html).
+
+#### `fs_usage` probe (index plateau)
+
+1. Run the same OSM face twice: brew clamp (`MULTI=1`) vs `pg_ctl` (`MULTI=0`).
+2. When CREATE INDEX / maint workers are busy, capture short windows (whole-run traces drown you):
+
+```bash
+PGDATA=/opt/homebrew/var/postgresql@18
+pm=$(head -1 "$PGDATA/postmaster.pid")
+
+# Policy during the same window (not only at idle)
+sudo taskinfo "$pm" | grep -E 'qos clamp|eff iotier|coalition'
+
+# ~30s filesystem-only slice on postmaster children (needs sudo)
+sudo fs_usage -w -f filesys -t 30 $(pgrep -P "$pm" -d ' ' -f 'postgres') \
+  > "/tmp/fs_usage-multi${MULTI:-?}-$(date +%Y%m%d-%H%M%S).txt"
+```
+
+3. Compare clamped vs unclamped slices for:
+   - call mix (`RdData` / `WrData` / `PgIn` / `PgOut` / `FSync` / `IOCTL` vs CPU-ish paths)
+   - large gaps / blocked waits on the same ops
+   - whether tier 0 shows **more** issued I/O but a **worse** wait structure (overcorrect)
+4. Optional parallel: owned 1-second disk metrics (`test_metrics_data`) so `fs_usage` anecdotes line up with the results-DB index cliff.
+
+Filter to Postgres children; desktop Spotlight noise otherwise. Pair each `fs_usage` window with a concurrent `taskinfo` snapshot — tier under load may differ from idle.
+
 ## Block size
 
 Rebuilding Postgres with `--with-blocksize=16` to match Apple Silicon’s 16 KB VM pages was A/B’d unclamped against 8 KB Homebrew on the same cold select-scatter-64 protocol: **flat** (~71 vs ~68 at c=1, ~2198 vs ~2160 at c=32). Spindle-era lore that larger pages half the I/O count does not show up here. Prefer fixing the I/O class over a custom page size.
