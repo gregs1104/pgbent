@@ -20,5 +20,6 @@ Think of vendor NAS runbooks (EMC and friends) that publish database-oriented st
 - [NVIDIA DGX Spark]({{ '/platform/dgx-spark/' | relative_url }}) platform review — court: coalescing + mixed-core SELECT grid, power (`spark_hwmon` / spbm), NIC EEE / ASPM
   - [NVMe interrupt coalescing]({{ '/platform/nvme-coalescing/' | relative_url }})
 - [macOS LaunchAgent I/O class]({{ '/platform/darwin/' | relative_url }}) — Homebrew `brew services` utility clamp
+- [Database collation pins]({{ '/platform/collation/' | relative_url }}) — builtin `C.UTF-8` / `C` / ICU for ClickBench and OSM creates
 
 The full ARM miss isolation case (select-scatter-64, Relations, court vs twilight vs Abbey) is the [ARM random read vs x86]({{ '/studies/arm-random-read-vs-x86/' | relative_url }}) study.

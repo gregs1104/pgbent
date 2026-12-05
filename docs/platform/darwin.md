@@ -8,6 +8,8 @@ nav_order: 3
 
 # macOS LaunchAgent I/O class
 
+Related (text CPU, not I/O class): ClickBench Mac cliffs on `DISTINCT` / sort are largely **collation** — see [Database collation pins]({{ '/platform/collation/' | relative_url }}).
+
 ## Homebrew `brew services` I/O class
 
 Homebrew’s `brew services` installs a LaunchAgent (`sh.brew.postgresql@N`) that starts Postgres under launchd. On Apple Silicon that agent runs with a **QoS clamp of `THREAD_QOS_UTILITY`**, which drops the process to **I/O throttle tier 1 (STANDARD)** instead of tier 0 (IMPORTANT). Disk reads look like background work relative to the desktop.
