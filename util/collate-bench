@@ -1,0 +1,180 @@
+#!/bin/bash
+# Locale / collation microbench without ClickBench's 70GB hits.tsv.
+#
+# Synthetic phrases + COUNT(DISTINCT …) — the same shape as the Darwin
+# ClickBench cliff — sized for a laptop and ordinary pgbench scripts.
+#
+# Usage:
+#   util/collate-bench init              # create+fill collate_phrases
+#   util/collate-bench compare           # time default vs COLLATE "C"
+#   SCRIPT=collate-init  BENCHBIN=$PWD/util/collate-bench ./benchwarmer 1
+#   SCRIPT=collate-distinct   ./benchwarmer 1   # normal pgbench (no BENCHBIN)
+#   SCRIPT=collate-distinct-c ./benchwarmer 1
+#
+# Env:
+#   COLLATE_BENCH_ROWS   row count (default 2000000)
+#   TESTHOST TESTPORT TESTUSER TESTDB SOCKETS — or source ./config + ./params
+
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+COLLATE_BENCH_ROWS="${COLLATE_BENCH_ROWS:-2000000}"
+
+usage() {
+  cat <<EOF
+Usage: $0 {init|compare|help}
+
+  init     CREATE TABLE collate_phrases and fill COLLATE_BENCH_ROWS rows
+  compare  \\timing COUNT(DISTINCT phrase) vs COLLATE "C" (stdout summary)
+
+Farm:
+  SCRIPT=collate-init BENCHBIN=$REPO_ROOT/util/collate-bench ./benchwarmer 1
+  SCRIPT=collate-distinct   ./benchwarmer 1
+  SCRIPT=collate-distinct-c ./benchwarmer 1
+
+COLLATE_BENCH_ROWS=${COLLATE_BENCH_ROWS}
+EOF
+}
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 || {
+    echo "error: need $1" >&2
+    exit 1
+  }
+}
+
+load_pg_config() {
+  local env_host="${TESTHOST-}"
+  local env_port="${TESTPORT-}"
+  local env_user="${TESTUSER-}"
+  local env_db="${TESTDB-}"
+  local env_sockets="${SOCKETS-}"
+  if [ -f ../../../config ]; then
+    # shellcheck disable=SC1091
+    . ../../../config
+    # shellcheck disable=SC1091
+    [ -f ../../../params ] && . ../../../params
+  elif [ -f ./config ]; then
+    # shellcheck disable=SC1091
+    . ./config
+    # shellcheck disable=SC1091
+    [ -f ./params ] && . ./params
+  elif [ -f "$REPO_ROOT/config" ]; then
+    # shellcheck disable=SC1091
+    . "$REPO_ROOT/config"
+  fi
+  TESTHOST="${env_host:-${TESTHOST:-localhost}}"
+  TESTPORT="${env_port:-${TESTPORT:-5432}}"
+  TESTUSER="${env_user:-${TESTUSER:-$USER}}"
+  TESTDB="${env_db:-${TESTDB:-pgbench}}"
+  SOCKETS="${env_sockets:-${SOCKETS:-0}}"
+  if [ "${SOCKETS}" = "1" ]; then
+    TESTPSQL=(psql -U "$TESTUSER" -d "$TESTDB")
+  else
+    TESTPSQL=(psql -h "$TESTHOST" -U "$TESTUSER" -p "$TESTPORT" -d "$TESTDB")
+  fi
+}
+
+psql_time_seconds() {
+  local sql=$1
+  local out time_ms
+  out=$(printf '\\timing on\n%s\n' "$sql" | "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -t 2>&1) || {
+    printf '%s\n' "$out" >&2
+    return 1
+  }
+  time_ms=$(printf '%s\n' "$out" | sed -n 's/^Time: \([0-9.]*\) ms.*/\1/p' | tail -n1)
+  if [ -z "$time_ms" ]; then
+    echo "error: no \\timing line" >&2
+    printf '%s\n' "$out" >&2
+    return 1
+  fi
+  awk -v ms="$time_ms" 'BEGIN { printf "%.3f\n", ms / 1000 }'
+}
+
+cmd_init() {
+  need_cmd psql
+  load_pg_config
+  local rows=${COLLATE_BENCH_ROWS}
+  echo "collate-bench init: db=${TESTDB} rows=${rows}" >&2
+  "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -v rows="$rows" <<'EOF'
+DROP TABLE IF EXISTS collate_phrases;
+CREATE TABLE collate_phrases (
+  id bigint PRIMARY KEY,
+  phrase text
+);
+-- Mixed ASCII case + a little Unicode so libc/ICU linguistic collation
+-- has real work (md5-only hex under-stresses Darwin vs "C").
+INSERT INTO collate_phrases (id, phrase)
+SELECT
+  g,
+  CASE (g % 7)
+    WHEN 0 THEN ''
+    WHEN 1 THEN md5(g::text)
+    WHEN 2 THEN upper(substr(md5(g::text), 1, 10)) || '-' || (g % 10000)::text
+    WHEN 3 THEN 'café-' || (g % 5000)::text
+    WHEN 4 THEN 'Straße-' || (g % 5000)::text
+    WHEN 5 THEN chr((0x3042 + (g % 80))::int) || '-' || (g % 10000)::text
+    ELSE initcap(substr(md5((g / 3)::text), 1, 14))
+  END
+FROM generate_series(1, (:rows)::bigint) AS g;
+VACUUM ANALYZE collate_phrases;
+EOF
+  "${TESTPSQL[@]}" -Atqc "SELECT pg_size_pretty(pg_total_relation_size('collate_phrases')), count(*), count(DISTINCT phrase) FROM collate_phrases"
+  echo "init ok" >&2
+}
+
+cmd_compare() {
+  need_cmd psql
+  need_cmd awk
+  load_pg_config
+  if ! "${TESTPSQL[@]}" -Atqc "SELECT 1 FROM collate_phrases LIMIT 1" >/dev/null 2>&1; then
+    echo "error: collate_phrases missing — run init first" >&2
+    exit 1
+  fi
+  local t_def t_c
+  echo "warmup default…" >&2
+  psql_time_seconds 'SELECT COUNT(DISTINCT phrase) FROM collate_phrases;' >/dev/null
+  t_def=$(psql_time_seconds 'SELECT COUNT(DISTINCT phrase) FROM collate_phrases;')
+  echo "warmup COLLATE \"C\"…" >&2
+  psql_time_seconds 'SELECT COUNT(DISTINCT phrase COLLATE "C") FROM collate_phrases;' >/dev/null
+  t_c=$(psql_time_seconds 'SELECT COUNT(DISTINCT phrase COLLATE "C") FROM collate_phrases;')
+  echo "default_collation_s=${t_def}"
+  echo "collate_c_s=${t_c}"
+  awk -v a="$t_def" -v b="$t_c" 'BEGIN {
+    if (b <= 0) { printf "ratio=inf\n"; exit }
+    printf "ratio_default_over_c=%.2f\n", a / b
+  }'
+  echo "compare ok" >&2
+}
+
+benchwarmer_phase() {
+  load_pg_config
+  case "${SCRIPT:-}" in
+    collate-init*) cmd_init ;;
+    *)
+      echo "error: util/collate-bench as BENCHBIN only handles SCRIPT=collate-init (got SCRIPT=${SCRIPT:-})" >&2
+      echo "Use normal pgbench for SCRIPT=collate-distinct / collate-distinct-c." >&2
+      exit 1
+      ;;
+  esac
+}
+
+# benchwarmer invokes: BENCHBIN … -f tests/….sql …
+for arg in "$@"; do
+  case "$arg" in
+    -f) benchwarmer_phase; exit 0 ;;
+  esac
+done
+
+case "${1:-}" in
+  init) cmd_init ;;
+  compare) cmd_compare ;;
+  help|-h|--help) usage ;;
+  "") usage; exit 1 ;;
+  *)
+    echo "error: unknown command: $1" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

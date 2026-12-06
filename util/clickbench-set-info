@@ -1,0 +1,89 @@
+#!/bin/bash
+# Canonical ClickBench faces testset.info for ./newset.
+#
+# reports/clickbench-faces-*.sql / clickbench-h8-faces.sql select rows with
+#   info LIKE 'ClickBench faces — all 43 hot%'
+# so full-suite cells must use that prefix. Tags after the comma are free-form
+# (work_mem, parallel/jit, collation=…).
+#
+# Usage:
+#   ./newset "$(util/clickbench-set-info all)"
+#   util/clickbench-set-info h4
+#   util/clickbench-set-info h8
+#
+# Scope (first arg):
+#   all  — board cell (default): "ClickBench faces — all 43 hot, …"
+#   h4   — "ClickBench faces — cb-h4, …"
+#   h8   — "ClickBench faces — cb-h8, …"
+#
+# Reads live GUCs + TESTDB locale when reachable (config/params or env).
+
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+
+SCOPE="${1:-all}"
+case "$SCOPE" in
+  all|ALL) HEAD='ClickBench faces — all 43 hot' ;;
+  h4|H4|cb-h4) HEAD='ClickBench faces — cb-h4' ;;
+  h8|H8|cb-h8) HEAD='ClickBench faces — cb-h8' ;;
+  *)
+    echo "usage: $0 {all|h4|h8}" >&2
+    exit 1
+    ;;
+esac
+
+env_host="${TESTHOST-}"
+env_port="${TESTPORT-}"
+env_user="${TESTUSER-}"
+env_db="${TESTDB-}"
+env_sockets="${SOCKETS-}"
+if [ -f "$REPO_ROOT/config" ]; then
+  # shellcheck disable=SC1091
+  . "$REPO_ROOT/config"
+  # shellcheck disable=SC1091
+  [ -f "$REPO_ROOT/params" ] && . "$REPO_ROOT/params"
+fi
+TESTHOST="${env_host:-${TESTHOST:-localhost}}"
+TESTPORT="${env_port:-${TESTPORT:-5432}}"
+TESTUSER="${env_user:-${TESTUSER:-$USER}}"
+TESTDB="${env_db:-${TESTDB:-clickbench}}"
+SOCKETS="${env_sockets:-${SOCKETS:-0}}"
+
+if [ "${SOCKETS}" = "1" ]; then
+  PSQL_MAINT=(psql -U "$TESTUSER" -d postgres -Atq)
+  PSQL_DB=(psql -U "$TESTUSER" -d "$TESTDB" -Atq)
+else
+  PSQL_MAINT=(psql -h "$TESTHOST" -U "$TESTUSER" -p "$TESTPORT" -d postgres -Atq)
+  PSQL_DB=(psql -h "$TESTHOST" -U "$TESTUSER" -p "$TESTPORT" -d "$TESTDB" -Atq)
+fi
+
+wm=$("${PSQL_MAINT[@]}" -c "SHOW work_mem" 2>/dev/null || true)
+par=$("${PSQL_MAINT[@]}" -c "SHOW max_parallel_workers_per_gather" 2>/dev/null || true)
+jit=$("${PSQL_MAINT[@]}" -c "SHOW jit" 2>/dev/null || true)
+
+tags=""
+[ -n "$wm" ] && tags="${tags}, work_mem=${wm}"
+if [ -n "$par" ] || [ -n "$jit" ]; then
+  tags="${tags}, parallel=${par:-?}/jit=${jit:-?}"
+fi
+
+# Locale is a database property — only when TESTDB exists.
+loc=$("${PSQL_DB[@]}" -c "
+  SELECT CASE datlocprovider
+           WHEN 'b' THEN 'builtin'
+           WHEN 'i' THEN 'icu'
+           WHEN 'c' THEN 'libc'
+           ELSE datlocprovider::text
+         END
+         || '/' || COALESCE(NULLIF(datlocale, ''), datcollate)
+  FROM pg_database WHERE datname = current_database()
+" 2>/dev/null || true)
+if [ -n "$loc" ]; then
+  tags="${tags}, collation=${loc}"
+elif [ -n "${CLICKBENCH_LOCALE_PROVIDER:-}${CLICKBENCH_LOCALE:-}" ]; then
+  tags="${tags}, collation=${CLICKBENCH_LOCALE_PROVIDER:-libc}/${CLICKBENCH_LOCALE:-?}"
+fi
+
+printf '%s%s\n' "$HEAD" "$tags"

@@ -22,18 +22,19 @@ hard-query platform scatters on
 ## Next
 
 - [x] **AMD face (siren)** — set **122** on the board (`R5 9600X`); local pin is **work_mem=1GB** + parallel=8/jit=off. Still want a matching **work_mem=16GB** rerun before calling the AMD cell final.
-- [ ] **Q14 Darwin cliff = collation** — confirmed directionally: stock Q14-shaped
-  `COUNT(DISTINCT searchphrase)` on abbey was ~**160s** hot; same plan with
-  `searchphrase COLLATE "C"` runs in ~**10.6s** (~**15×**), in line with Linux
-  (~14–16s). Not a power/I/O story — ICU/locale text sort/distinct cost. Next:
-  confirm which queries in cb-h8 (Q6/13/14/15) are collation-bound, decide whether
-  the published face stays default locale (honest Darwin) or documents a fast
-  pin (prefer PG17+ builtin `C.UTF-8`), and only then spend DTrace/Instruments
-  if something remains unexplained. Operator recipe:
-  [Database collation pins]({{ '/platform/collation/' | relative_url }}).
+- [x] **Q14 Darwin cliff = collation** — stock Q14-shaped
+  `COUNT(DISTINCT searchphrase)` on abbey was ~**160s** hot; `COLLATE "C"` ~
+  **10.6s** (~**15×**), in line with Linux. Whole-DB pin **builtin `C.UTF-8`**
+  (via `util/clickbench` locale env) lands Q14 ~**13.6s** without a simplified
+  substitute workload. Republish faces after set **33** (16GB + pin). Lightweight
+  demo without `hits.tsv`: `util/collate-bench` + `tests/collate-distinct*.sql`.
+  Recipe: [Database collation pins]({{ '/platform/collation/' | relative_url }}).
 
 ## Notes
 
 - Regenerator: `reports/clickbench-leaderboard.py --from-db`
 - Scripts: generate locally via `util/clickbench` (`tests/cb-*.sql` are gitignored)
+- Board cells: `wl/clickbench-faces all` auto-`newset`s via `util/clickbench-set-info`
+  (`ClickBench faces — all 43 hot, work_mem=…, parallel=…/jit=…, collation=…`).
+  Reports match `info LIKE 'ClickBench faces — all 43 hot%'`. `SKIP_NEWSET=1` to append.
 - Power metric for this board: **average package watts**, not package energy

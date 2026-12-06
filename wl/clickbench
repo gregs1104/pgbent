@@ -44,6 +44,10 @@ CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" fetch
 # install already runs scripts; re-run is cheap if queries.sql present
 CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" scripts
 
-./newset "ClickBench"
+# No newset here — "ClickBench" alone does not match board SQL
+# (LIKE 'ClickBench faces — all 43 hot%'). After load:
+#   wl/clickbench-faces all    # auto-newset via util/clickbench-set-info
+# or for load+bulk query only:
+#   ./newset "$(util/clickbench-set-info all)" && wl/clickbench-pair
 #./runset
 # wl/clickbench-pair

@@ -67,7 +67,7 @@ createdb $TESTCONN \
   "$TESTDB"
 ```
 
-Then run the normal loader (`SCRIPT=clickbench-load ./runset`, `util/newgis` / osm import). Stamp the **testset info** with the pin, e.g. `… collation=builtin/C.UTF-8`, so faces stay auditable next to `work_mem` / parallel notes.
+Then run the normal loader (`SCRIPT=clickbench-load ./runset`, `util/newgis` / osm import). Full-suite faces stamp the pin automatically: `wl/clickbench-faces all` → `util/clickbench-set-info` → `testset.info` like `ClickBench faces — all 43 hot, …, collation=builtin/C.UTF-8` (board SQL prefix). Manual: `./newset "$(util/clickbench-set-info all)"`.
 
 ### libc `"C"` (any PG major; fastest simple pin)
 
@@ -92,9 +92,31 @@ createdb … \
 
 (`--locale` still supplies libc ctype when required by the create path; ICU drives collation.) Expect slower DISTINCT/sort than builtin `C.UTF-8`, but usually more portable than Darwin libc `en_US.UTF-8`.
 
-## Recipe B — smoke without rebuild
+## Recipe B — pgbench microbench (no ClickBench download)
 
-Prove collation cost on an existing DB:
+`util/collate-bench` builds a small `collate_phrases` table (default **2M** rows of
+mixed-case / light Unicode text) and times the same `COUNT(DISTINCT …)` shape as
+the Darwin ClickBench cliff. Ordinary pgbench scripts — no `hits.tsv`.
+
+```bash
+# Fill (BENCHBIN only for init). Use any existing UTF8 DB (e.g. pgbench).
+COLLATE_BENCH_ROWS=2000000 \
+  SCRIPT=collate-init BENCHBIN=$PWD/util/collate-bench ./benchwarmer 1
+
+# Pair under stock DB locale vs forced "C"
+SCRIPT=collate-distinct   ./benchwarmer 1
+SCRIPT=collate-distinct-c ./benchwarmer 1
+
+# Or one-shot ratio (warmup + single timed each):
+util/collate-bench compare
+```
+
+On Darwin with libc `en_US.UTF-8`, expect **default ≫ COLLATE "C"**. After a
+builtin `C.UTF-8` database pin, the two should be close.
+
+## Recipe C — smoke on an existing ClickBench DB
+
+Prove collation cost without rebuild (needs `hits` already loaded):
 
 ```sql
 SET work_mem = '16GB';
@@ -123,7 +145,7 @@ CREATE INDEX … ON hits ((searchphrase COLLATE c_utf8));
 
 ## Farm practice
 
-- **Published ClickBench faces** today inherit cluster default locale (often `en_US.UTF-8`) — that is the Darwin cliff. A **fast pin** is a different cell; label it in `testset.info`.
+- **Published ClickBench faces** through the first board inherit cluster default locale (often `en_US.UTF-8`) — that is the Darwin cliff. Newer Mac cells should use a **fast pin** (builtin `C.UTF-8`) and label it in `testset.info`.
 - Prefer **builtin `C.UTF-8`** when the workload needs UTF8 text and you want Mac↔Linux comparability without linguistic order.
 - Use **`C`** only when you explicitly want byte order and do not care about Unicode ctype.
 - Keep **stock locale** faces when the story is “as shipped on this OS.”

@@ -6,12 +6,17 @@
 # Uses ./benchwarmer 1 (like wl/multis) so every cb-N lands in the current
 # set — no per-query ./runset / Slack notify / webreport.
 #
+# Opens a new testset with the canonical faces info string (see
+# util/clickbench-set-info) so reports/clickbench-faces-*.sql match
+#   LIKE 'ClickBench faces — all 43 hot%'
+# unless SKIP_NEWSET=1 (append to the current set).
+#
 # Usage:
-#   wl/clickbench            # install/fetch/newset (once)
+#   wl/clickbench            # install/fetch (once)
 #   SCRIPT=clickbench-load ./runset
 #   wl/clickbench-faces      # default: cb-h4 Q19/33/34/35
 #   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # cb-h8
-#   wl/clickbench-faces all  # Q1..Q43 (also QUERIES=all)
+#   wl/clickbench-faces all  # Q1..Q43 (also QUERIES=all) — board cell
 #
 # Each query is its own tests row (cb-N). util/clickbench does one untimed
 # warmup then CLICKBENCH_TRIES timed runs (default 3).
@@ -37,8 +42,30 @@ QUERIES="${QUERIES:-19 33 34 35}"
 case "$QUERIES" in
   all|ALL)
     QUERIES="$(seq 1 43)"
+    FACE_SCOPE=all
+    ;;
+  "6 13 14 15 19 33 34 35")
+    FACE_SCOPE=h8
+    ;;
+  "19 33 34 35")
+    FACE_SCOPE=h4
+    ;;
+  *)
+    # Custom list — still a faces cell; label as h4-style unless 43 wide.
+    n=$(echo "$QUERIES" | wc -w | tr -d ' ')
+    if [ "$n" -ge 43 ]; then
+      FACE_SCOPE=all
+    else
+      FACE_SCOPE=h4
+    fi
     ;;
 esac
+
+# Board SQL keys off this newset string. Skip only when deliberately appending.
+if [ "${SKIP_NEWSET:-0}" != "1" ]; then
+  FACE_INFO=$(./util/clickbench-set-info "$FACE_SCOPE")
+  ./newset "$FACE_INFO"
+fi
 
 cp params params.orig
 for q in $QUERIES; do
