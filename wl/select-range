@@ -7,7 +7,8 @@
 # SKIPINIT=1.
 #
 # Replaces the old wl/multis append-to-params loop. Each MULTI is a face:
-# pin MULTI, then ./runset with SETCLIENTS.
+# pin MULTI, then ./runset with SETCLIENTS. Inner runsets use SKIP_NOTIFY=1;
+# one util/notify-done fires when the ladder finishes (like wl/select-faces).
 #
 # Usage (from pgbent root):
 #   ./newset 'select-range MULTI ladder — 4×RAM'
@@ -16,7 +17,7 @@
 #   MULTIS="0 1 5 10 50 100" SETCLIENTS="32" ./wl/select-range
 #
 # Env:
-#   MULTIS      default full ladder (0…1000)
+#   MULTIS      default 0 1 2 3 4 5 8 10 20 40 100 (100 = high guardrail)
 #   SETCLIENTS  default "16 32"
 #   SETTIMES    default 1
 #   RUNTIME     default 60
@@ -26,7 +27,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MULTIS="${MULTIS:-0 1 2 3 4 5 8 10 20 40 50 60 70 80 100 150 200 250 500 1000}"
+# Through 40 covers the historical effective band; 100 is a single high guardrail.
+MULTIS="${MULTIS:-0 1 2 3 4 5 8 10 20 40 100}"
 SETCLIENTS="${SETCLIENTS:-16 32}"
 SETTIMES="${SETTIMES:-1}"
 RUNTIME="${RUNTIME:-60}"
@@ -62,6 +64,8 @@ echo "=== select-range ==="
 grep -E '^(SCRIPT|SETTIMES|RUNTIME|SETCLIENTS|SKIPINIT|SCALES)=' params || true
 echo "MULTIS=$MULTIS"
 
+# Do not abort the ladder if a face's runset fails.
+set +e
 FACES_FAILED=0
 for m in $MULTIS; do
   pin MULTI "$m"
@@ -74,5 +78,10 @@ for m in $MULTIS; do
   fi
 done
 
-echo "select-range finished faces_failed=$FACES_FAILED"
+echo "$(ts) select-range finished faces_failed=$FACES_FAILED"
+if [ "$FACES_FAILED" -eq 0 ]; then
+  util/notify-done done "select-range MULTI ladder done (clients ${SETCLIENTS})"
+else
+  util/notify-done failed "select-range MULTI ladder finished with ${FACES_FAILED} face error(s)"
+fi
 exit "$FACES_FAILED"
