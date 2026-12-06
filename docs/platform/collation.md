@@ -33,6 +33,16 @@ Rebuild the DB with the pin as **database default collation**. Encoding stays **
 
 ### PG17+ builtin `C.UTF-8` (recommended speed+UTF8 pin)
 
+`util/clickbench load` accepts the same pin via env (or `params`):
+
+```bash
+CLICKBENCH_LOCALE_PROVIDER=builtin CLICKBENCH_LOCALE=C.UTF-8 \
+  util/clickbench load
+# or SCRIPT=clickbench-load with those vars in params / the environment
+```
+
+Manual `createdb` (same flags the helper passes):
+
 ```bash
 # Drop/recreate the workload DB (ClickBench example names).
 dropdb -h "$TESTHOST" -p "$TESTPORT" -U "$TESTUSER" clickbench 2>/dev/null || true

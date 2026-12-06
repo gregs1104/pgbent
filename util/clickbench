@@ -31,6 +31,10 @@
 #   CLICKBENCH_COMMIT   default pinned SHA below
 #   CLICKBENCH_TRIES    timed repeats (default 3) → [t1,t2,t3],
 #   CLICKBENCH_WARMUPS  untimed runs before timing (default 0; cb-* uses 1)
+#   CLICKBENCH_LOCALE_PROVIDER / CLICKBENCH_LOCALE / CLICKBENCH_ICU_LOCALE
+#   CLICKBENCH_LC_COLLATE / CLICKBENCH_LC_CTYPE / CLICKBENCH_ENCODING
+#                       optional createdb pin (see docs/platform/collation.md).
+#                       Farm pin: builtin + C.UTF-8 (PG17+)
 #   TESTHOST TESTPORT TESTUSER TESTDB  — or source ./config from repo cwd
 
 set -euo pipefail
@@ -62,6 +66,11 @@ Per-query cells: SCRIPT=cb-N + this BENCHBIN. Do not commit tests/cb-*.sql.
 
 CLICKBENCH_DIR=${CLICKBENCH_DIR}
 CLICKBENCH_COMMIT=${CLICKBENCH_COMMIT}
+
+Locale pin (optional createdb flags; any set → UTF8 + template0):
+  CLICKBENCH_LOCALE_PROVIDER=builtin CLICKBENCH_LOCALE=C.UTF-8
+  CLICKBENCH_LC_COLLATE=C CLICKBENCH_LC_CTYPE=C
+  CLICKBENCH_ICU_LOCALE=und   # with --locale-provider=icu
 EOF
 }
 
@@ -134,6 +143,12 @@ load_pg_config() {
   local env_db="${TESTDB-}"
   local env_sockets="${SOCKETS-}"
   local env_cbdir="${CLICKBENCH_DIR-}"
+  local env_locale_provider="${CLICKBENCH_LOCALE_PROVIDER-}"
+  local env_locale="${CLICKBENCH_LOCALE-}"
+  local env_icu_locale="${CLICKBENCH_ICU_LOCALE-}"
+  local env_lc_collate="${CLICKBENCH_LC_COLLATE-}"
+  local env_lc_ctype="${CLICKBENCH_LC_CTYPE-}"
+  local env_encoding="${CLICKBENCH_ENCODING-}"
   if [ -f ../../../config ]; then
     # shellcheck disable=SC1091
     . ../../../config
@@ -155,6 +170,13 @@ load_pg_config() {
   TESTDB="${env_db:-clickbench}"
   SOCKETS="${env_sockets:-${SOCKETS:-0}}"
   CLICKBENCH_DIR="${env_cbdir:-${CLICKBENCH_DIR:-$HOME/sources/clickbench}}"
+  # Env wins over params for locale pins (empty env → keep params / unset).
+  CLICKBENCH_LOCALE_PROVIDER="${env_locale_provider:-${CLICKBENCH_LOCALE_PROVIDER-}}"
+  CLICKBENCH_LOCALE="${env_locale:-${CLICKBENCH_LOCALE-}}"
+  CLICKBENCH_ICU_LOCALE="${env_icu_locale:-${CLICKBENCH_ICU_LOCALE-}}"
+  CLICKBENCH_LC_COLLATE="${env_lc_collate:-${CLICKBENCH_LC_COLLATE-}}"
+  CLICKBENCH_LC_CTYPE="${env_lc_ctype:-${CLICKBENCH_LC_CTYPE-}}"
+  CLICKBENCH_ENCODING="${env_encoding:-${CLICKBENCH_ENCODING:-UTF8}}"
   if [ "${SOCKETS}" = "1" ]; then
     TESTPSQL=(psql -U "$TESTUSER" -d "$TESTDB")
     TESTPSQL_MAINT=(psql -U "$TESTUSER" -d postgres)
@@ -162,6 +184,28 @@ load_pg_config() {
     TESTPSQL=(psql -h "$TESTHOST" -U "$TESTUSER" -p "$TESTPORT" -d "$TESTDB")
     TESTPSQL_MAINT=(psql -h "$TESTHOST" -U "$TESTUSER" -p "$TESTPORT" -d postgres)
   fi
+}
+
+# Echo optional locale pin flags (collation.md Recipe A). Empty if unset.
+# Bash 3.2-safe (no nameref): caller evaluates into an array.
+createdb_locale_flags() {
+  if [ -z "${CLICKBENCH_LOCALE_PROVIDER:-}" ] && \
+     [ -z "${CLICKBENCH_LOCALE:-}" ] && \
+     [ -z "${CLICKBENCH_ICU_LOCALE:-}" ] && \
+     [ -z "${CLICKBENCH_LC_COLLATE:-}" ] && \
+     [ -z "${CLICKBENCH_LC_CTYPE:-}" ]; then
+    return 0
+  fi
+  printf '%s\n' --encoding="${CLICKBENCH_ENCODING:-UTF8}" --template=template0
+  [ -n "${CLICKBENCH_LOCALE_PROVIDER:-}" ] && \
+    printf '%s\n' --locale-provider="$CLICKBENCH_LOCALE_PROVIDER"
+  [ -n "${CLICKBENCH_LOCALE:-}" ] && printf '%s\n' --locale="$CLICKBENCH_LOCALE"
+  [ -n "${CLICKBENCH_ICU_LOCALE:-}" ] && \
+    printf '%s\n' --icu-locale="$CLICKBENCH_ICU_LOCALE"
+  [ -n "${CLICKBENCH_LC_COLLATE:-}" ] && \
+    printf '%s\n' --lc-collate="$CLICKBENCH_LC_COLLATE"
+  [ -n "${CLICKBENCH_LC_CTYPE:-}" ] && \
+    printf '%s\n' --lc-ctype="$CLICKBENCH_LC_CTYPE"
 }
 
 require_sources() {
@@ -275,16 +319,24 @@ cmd_load() {
 
   echo "ClickBench load: db=${TESTDB} host=${TESTHOST} dir=${CLICKBENCH_DIR}" >&2
   echo "commit $(cat "$CLICKBENCH_DIR/COMMIT" 2>/dev/null || echo unknown)" >&2
+  if [ -n "${CLICKBENCH_LOCALE_PROVIDER:-}${CLICKBENCH_LOCALE:-}${CLICKBENCH_LC_COLLATE:-}" ]; then
+    echo "locale pin: provider=${CLICKBENCH_LOCALE_PROVIDER:--} locale=${CLICKBENCH_LOCALE:--} encoding=${CLICKBENCH_ENCODING:-UTF8}" >&2
+  fi
 
   # Full drop/create is intentional: kicks metric collectors off TESTDB (they
   # must reconnect cleanly) and re-exercises CREATE EXTENSION on each run —
   # useful package smoke when moving rc → final or across majors.
-  local createdb_args=(-U "$TESTUSER" "$TESTDB")
-  local dropdb_args=(-U "$TESTUSER" "$TESTDB")
+  local createdb_args dropdb_args locale_flag
+  createdb_args=(-U "$TESTUSER")
+  dropdb_args=(-U "$TESTUSER" "$TESTDB")
   if [ "${SOCKETS:-0}" != "1" ]; then
-    createdb_args=(-h "$TESTHOST" -p "$TESTPORT" -U "$TESTUSER" "$TESTDB")
+    createdb_args=(-h "$TESTHOST" -p "$TESTPORT" -U "$TESTUSER")
     dropdb_args=(-h "$TESTHOST" -p "$TESTPORT" -U "$TESTUSER" "$TESTDB")
   fi
+  while IFS= read -r locale_flag; do
+    [ -n "$locale_flag" ] && createdb_args+=("$locale_flag")
+  done < <(createdb_locale_flags)
+  createdb_args+=("$TESTDB")
   if "${TESTPSQL_MAINT[@]}" -Atqc "SELECT 1 FROM pg_database WHERE datname='${TESTDB}'" | grep -q 1; then
     "${TESTPSQL_MAINT[@]}" -v ON_ERROR_STOP=1 -c \
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${TESTDB}' AND pid <> pg_backend_pid()" \
