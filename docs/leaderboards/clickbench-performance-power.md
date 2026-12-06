@@ -14,7 +14,7 @@ Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bi
 
 <!-- clickbench-leaderboard:begin -->
 
-Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 33). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35; plus Q6/13/14/15 — parallel/`work_mem` CPU mark; stock Darwin cliffs stay in set tagged `(stock Darwin)`, not this board). **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
+Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 35). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35; plus Q6/13/14/15 — parallel/`work_mem` CPU mark; stock Darwin cliffs stay in set tagged `(stock Darwin)`, not this board). **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
 
 **Suite**
 
@@ -23,13 +23,13 @@ Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight**
 | twilight | i5-13600K | 156 | 7.1 | 286.7 | 349.0 | 142 | 91.4 | 147.8 |
 | siren | R5 9600X | 122 | 6.0 | 271.7 | 326.1 | 168 | 79.1 | 88.2 |
 | court | NVIDIA P4242 | 35 | 6.7 | 257.8 | 322.4 | 149 | 58 | 86.1 |
-| abbey | M4 Max | 33 | 7.4 | 135.3 | 178.3 | 136 | 22 | 42.2 |
+| abbey | M4 Max | 35 | 5.3 | 136.7 | 161.2 | 189 | 27.1 | 42.4 |
 
 ![ClickBench score vs average package power]({{ '/images/clickbench-leaderboard-watts.png' | relative_url }})
 
 Speed vs average package power for the published face pins. **Score** is `1000 / geomean(hot)` over all 43; **average watts** is the mean of the owned 1-second package collectors across those faces (preferred over package energy for this board).
 
-**R5 9600X** scores **168** at **79.1 W** avg; **M4 Max** scores **136** at **22 W** (**1.2×** score, **3.6×** average watts). Versus **NVIDIA P4242** the score ratio is **1.13×** (168 vs 149; **58 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
+**R5 9600X** scores **168** at **79.1 W** avg; **M4 Max** scores **189** at **27.1 W** (**0.9×** score, **2.9×** average watts). Versus **NVIDIA P4242** the score ratio is **1.13×** (168 vs 149; **58 W** avg). **Average watts** is the mean of the owned 1-second package collectors across the 43 hot faces (prefer this over package energy for ranking).
 
 <!-- clickbench-leaderboard:end -->
 
@@ -74,49 +74,49 @@ Per-query hot times in seconds (`min(try2, try3)`, lower better).
 
 | q | i5-13600K | R5 9600X | NVIDIA P4242 | M4 Max |
 | --- | --- | --- | --- | --- |
-| 1 | 2.2 | 1.6 | 1.9 | 10.8 |
-| 2 | 2.8 | 2.1 | 2.6 | 10.4 |
-| 3 | 2.8 | 2.3 | 2.7 | 10.0 |
-| 4 | 2.6 | 1.8 | 2.5 | 9.2 |
-| 5 | 8.0 | 7.1 | 9.1 | 14.4 |
-| 6 | 19.8 | 17.4 | 23.5 | 15.4 |
-| 7 | 2.5 | 1.8 | 2.4 | 8.0 |
-| 8 | 2.7 | 2.2 | 2.6 | 7.8 |
-| 9 | 13.3 | 13.3 | 13.9 | 16.4 |
-| 10 | 15.1 | 15.1 | 15.6 | 17.6 |
-| 11 | 3.6 | 3.0 | 3.4 | 7.8 |
-| 12 | 4.0 | 3.2 | 3.6 | 7.8 |
-| 13 | 13.0 | 11.2 | 12.7 | 9.0 |
-| 14 | 15.9 | 14.1 | 15.4 | 9.7 |
-| 15 | 13.5 | 11.7 | 13.0 | 9.0 |
-| 16 | 7.2 | 6.4 | 7.1 | 9.5 |
-| 17 | 28.9 | 27.4 | 28.8 | 24.7 |
-| 18 | 5.6 | 4.9 | 5.1 | 4.6 |
-| 19 | 49.6 | 48.3 | 49.6 | 42.3 |
+| 1 | 2.2 | 1.6 | 1.9 | 1.7 |
+| 2 | 2.8 | 2.1 | 2.6 | 2.3 |
+| 3 | 2.8 | 2.3 | 2.7 | 2.4 |
+| 4 | 2.6 | 1.8 | 2.5 | 2.0 |
+| 5 | 8.0 | 7.1 | 9.1 | 7.8 |
+| 6 | 19.8 | 17.4 | 23.5 | 8.9 |
+| 7 | 2.5 | 1.8 | 2.4 | 2.1 |
+| 8 | 2.7 | 2.2 | 2.6 | 2.3 |
+| 9 | 13.3 | 13.3 | 13.9 | 11.2 |
+| 10 | 15.1 | 15.1 | 15.6 | 12.6 |
+| 11 | 3.6 | 3.0 | 3.4 | 3.2 |
+| 12 | 4.0 | 3.2 | 3.6 | 3.4 |
+| 13 | 13.0 | 11.2 | 12.7 | 4.7 |
+| 14 | 15.9 | 14.1 | 15.4 | 5.6 |
+| 15 | 13.5 | 11.7 | 13.0 | 5.4 |
+| 16 | 7.2 | 6.4 | 7.1 | 6.3 |
+| 17 | 28.9 | 27.4 | 28.8 | 24.8 |
+| 18 | 5.6 | 4.9 | 5.1 | 4.4 |
+| 19 | 49.6 | 48.3 | 49.6 | 42.8 |
 | 20 | 2.5 | 1.8 | 2.4 | 2.0 |
-| 21 | 3.2 | 2.9 | 3.1 | 2.8 |
-| 22 | 3.7 | 3.3 | 3.4 | 3.2 |
-| 23 | 4.1 | 3.3 | 3.4 | 3.2 |
+| 21 | 3.2 | 2.9 | 3.1 | 2.9 |
+| 22 | 3.7 | 3.3 | 3.4 | 3.1 |
+| 23 | 4.1 | 3.3 | 3.4 | 3.3 |
 | 24 | 3.2 | 2.9 | 3.2 | 2.9 |
 | 25 | 2.8 | 2.4 | 2.7 | 2.5 |
 | 26 | 2.9 | 2.4 | 2.6 | 2.5 |
 | 27 | 2.9 | 2.4 | 2.7 | 2.5 |
-| 28 | 4.1 | 4.4 | 4.1 | 5.6 |
-| 29 | 43.0 | 39.5 | 35.9 | 33.4 |
+| 28 | 4.1 | 4.4 | 4.1 | 5.3 |
+| 29 | 43.0 | 39.5 | 35.9 | 35.1 |
 | 30 | 9.6 | 10.5 | 8.1 | 6.4 |
-| 31 | 18.6 | 15.2 | 19.7 | 17.4 |
-| 32 | 21.6 | 5.9 | 22.8 | 19.7 |
-| 33 | 88.3 | 106.0 | 97.2 | 62.9 |
-| 34 | 72.2 | 58.9 | 55.3 | 14.9 |
-| 35 | 76.6 | 58.4 | 55.7 | 15.1 |
-| 36 | 7.0 | 6.4 | 6.6 | 6.2 |
-| 37 | 4.1 | 3.6 | 3.8 | 3.0 |
-| 38 | 3.2 | 2.9 | 3.1 | 2.9 |
+| 31 | 18.6 | 15.2 | 19.7 | 18.0 |
+| 32 | 21.6 | 5.9 | 22.8 | 20.4 |
+| 33 | 88.3 | 106.0 | 97.2 | 64.1 |
+| 34 | 72.2 | 58.9 | 55.3 | 15.0 |
+| 35 | 76.6 | 58.4 | 55.7 | 14.8 |
+| 36 | 7.0 | 6.4 | 6.6 | 6.4 |
+| 37 | 4.1 | 3.6 | 3.8 | 3.1 |
+| 38 | 3.2 | 2.9 | 3.1 | 3.0 |
 | 39 | 3.0 | 2.6 | 2.8 | 2.6 |
-| 40 | 4.2 | 3.3 | 3.8 | 2.4 |
-| 41 | 3.7 | 3.5 | 3.5 | 4.1 |
-| 42 | 3.6 | 3.3 | 3.4 | 3.9 |
-| 43 | 3.0 | 2.6 | 2.9 | 2.7 |
+| 40 | 4.2 | 3.3 | 3.8 | 2.6 |
+| 41 | 3.7 | 3.5 | 3.5 | 4.2 |
+| 42 | 3.6 | 3.3 | 3.4 | 4.2 |
+| 43 | 3.0 | 2.6 | 2.9 | 2.9 |
 
 <!-- clickbench-leaderboard-detail:end -->
 
