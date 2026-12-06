@@ -27,7 +27,7 @@
 #   RUNTIME    default 180
 #   SETTIMES   default 2
 #   MULTI      always 64 here (matches select-scatter-64; tests.multi label).
-#              Unlike select-pages (one script, vary MULTI), scatter sizes are
+#              Unlike select-range (one script, vary MULTI), scatter sizes are
 #              separate scripts; benchwarmer also derives MULTI from the name.
 #   SKIPINIT   default 1
 #   COLD       default 1 — drop OS caches before runset

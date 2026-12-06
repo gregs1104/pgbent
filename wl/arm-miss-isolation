@@ -27,7 +27,7 @@
 #   RUNTIME    default 180
 #   SETTIMES   default 2
 #   SCATTER    default 64 — runs tests/select-scatter-$SCATTER.sql (1 2 4 8 16 64)
-#   MULTI      always $SCATTER (tests.multi label). Unlike select-pages (one
+#   MULTI      always $SCATTER (tests.multi label). Unlike select-range (one
 #              script, vary MULTI), scatter sizes are separate scripts;
 #              benchwarmer also derives MULTI from the name.
 #   SKIPINIT   default 1

@@ -80,7 +80,7 @@ WITH t AS
      server || '-' || set::text AS server,clients,round(avg(avg)) AS avg_read_Mbps
    FROM test_metric_summary
    WHERE
-     (script='insert' OR script='select' OR script='select-pages') AND
+     (script='insert' OR script='select' OR script='select-range') AND
      (metric='disk0_MB/s' OR metric like '%rMB/s') AND
      clients IN (1,2,4,8,16,32,64,128)
    GROUP BY server,set,clients
@@ -95,7 +95,7 @@ WITH t AS
      server || '-' || set::text AS server,clients,round(max(max)) AS max_read_Mbps
    FROM test_metric_summary
    WHERE
-     (script='insert' OR script='select' OR script='select-pages') AND
+     (script='insert' OR script='select' OR script='select-range') AND
      (metric='disk0_MB/s' OR metric like '%rMB/s') AND
      clients IN (1,2,4,8,16,32,64,128)
    GROUP BY server,set,clients
@@ -110,7 +110,7 @@ WITH t AS
      server || '-' || set::text AS server,clients,round(avg(avg)) AS avg_read_per_sec
    FROM test_metric_summary
    WHERE
-     (script='insert' OR script='select' OR script='select-pages') AND
+     (script='insert' OR script='select' OR script='select-range') AND
      (metric='disk0_tps' OR metric like '%_r/s') AND
      clients IN (1,2,4,8,16,32,64,128)
    GROUP BY server,set,clients

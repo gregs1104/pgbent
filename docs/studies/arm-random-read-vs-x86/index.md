@@ -33,7 +33,7 @@ The usual CPU suspects do not add up here. Missing wide AVX-class SIMD on ARM, o
 
 The OSM path is a poor first repro: too much hardware and too long a run. A small durable-face miniature with the same access shape is below.
 
-`pgbench` custom script **select-scatter-64**: **64 unsorted random `aid`s** → nested-loop index probes + heap fetches on `pgbench_accounts`. Size is in the script name; `wl/arm-miss-isolation` sets `MULTI=64` so `tests.multi` matches (unlike `select-pages`, which varies `MULTI` on one script). Planner forced to that access pattern:
+`pgbench` custom script **select-scatter-64**: **64 unsorted random `aid`s** → nested-loop index probes + heap fetches on `pgbench_accounts`. Size is in the script name; `wl/arm-miss-isolation` sets `MULTI=64` so `tests.multi` matches (unlike `select-range`, which varies `MULTI` on one script). Planner forced to that access pattern:
 
 ```sql
 ALTER DATABASE pgbench SET enable_seqscan = off;

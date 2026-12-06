@@ -8,8 +8,8 @@
 wl/select-grid
 ./runset
 
-./newset "Multiplied read"
-wl/multis
+./newset "select-range MULTI ladder"
+SKIP_NEWSET=1 wl/select-range
 
 # TODO Only need subset of SCALES given current pgbench INSERT test
 ./newset "INSERT"

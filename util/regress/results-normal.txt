@@ -1,4 +1,4 @@
-transaction type: /Users/gsmith/repos/pgbench-tools/tests/select-pages.sql
+transaction type: /Users/gsmith/repos/pgbench-tools/tests/select-range.sql
 scaling factor: 4250
 query mode: simple
 number of clients: 12

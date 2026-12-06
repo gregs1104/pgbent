@@ -5,7 +5,7 @@
 --
 -- :scale is pgbench scale (rows ≈ scale * 100000).
 -- Fixed 16-aid unsorted list. Size lives in the script name (select-scatter-N);
--- setup writes MULTI=N into tests.multi. Unlike select-pages (one script, vary
+-- setup writes MULTI=N into tests.multi. Unlike select-range (one script, vary
 -- MULTI / :multiplier), more scatter sizes are more scripts. benchwarmer also
 -- derives MULTI from the name when SCRIPT=select-scatter-N.
 

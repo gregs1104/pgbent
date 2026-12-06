@@ -1,0 +1,78 @@
+#!/bin/bash
+# Index range-scan MULTI ladder on pgbench_accounts (SCRIPT=select-range).
+#
+# Sweeps range length via MULTI → -Dmultiplier so one script saturates
+# sequential-ish SSD read as the window grows. Dataset should be ~4×–8× RAM
+# (typically from a prior select-grid / large init); this runner defaults to
+# SKIPINIT=1.
+#
+# Replaces the old wl/multis append-to-params loop. Each MULTI is a face:
+# pin MULTI, then ./runset with SETCLIENTS.
+#
+# Usage (from pgbent root):
+#   ./newset 'select-range MULTI ladder — 4×RAM'
+#   ./wl/select-range
+#   SKIPINIT=0 SCALES=13700 ./wl/select-range   # build scale then sweep
+#   MULTIS="0 1 5 10 50 100" SETCLIENTS="32" ./wl/select-range
+#
+# Env:
+#   MULTIS      default full ladder (0…1000)
+#   SETCLIENTS  default "16 32"
+#   SETTIMES    default 1
+#   RUNTIME     default 60
+#   SKIPINIT    default 1
+#   SKIP_NEWSET default 0 — set 1 to append to the current set
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MULTIS="${MULTIS:-0 1 2 3 4 5 8 10 20 40 50 60 70 80 100 150 200 250 500 1000}"
+SETCLIENTS="${SETCLIENTS:-16 32}"
+SETTIMES="${SETTIMES:-1}"
+RUNTIME="${RUNTIME:-60}"
+SKIPINIT="${SKIPINIT:-1}"
+
+ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
+
+pin() {
+  grep -vE "^${1}=" params > params.tmp
+  echo "${1}=${2}" >> params.tmp
+  mv params.tmp params
+}
+
+# Fresh params for this workload (do not append onto a stale file).
+cat > params <<EOF
+SCRIPT=select-range
+SETTIMES=$SETTIMES
+RUNTIME=$RUNTIME
+SETCLIENTS="$SETCLIENTS"
+SKIPINIT=$SKIPINIT
+EOF
+
+# Optional caller SCALES (only useful when SKIPINIT=0).
+if [ -n "${SCALES:-}" ]; then
+  echo "SCALES=\"$SCALES\"" >> params
+fi
+
+if [ "${SKIP_NEWSET:-0}" != "1" ]; then
+  ./newset "select-range MULTI ladder — clients ${SETCLIENTS}"
+fi
+
+echo "=== select-range ==="
+grep -E '^(SCRIPT|SETTIMES|RUNTIME|SETCLIENTS|SKIPINIT|SCALES)=' params || true
+echo "MULTIS=$MULTIS"
+
+FACES_FAILED=0
+for m in $MULTIS; do
+  pin MULTI "$m"
+  echo "$(ts) face MULTI=$m SETCLIENTS=$SETCLIENTS"
+  SKIP_NOTIFY=1 ./runset
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "$(ts) face MULTI=$m failed rc=$rc (continuing)" >&2
+    FACES_FAILED=$((FACES_FAILED + 1))
+  fi
+done
+
+echo "select-range finished faces_failed=$FACES_FAILED"
+exit "$FACES_FAILED"

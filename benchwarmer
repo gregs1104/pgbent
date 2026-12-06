@@ -4,7 +4,7 @@ source ./config
 source ./params
 
 # select-scatter-N encodes batch size in the script name; record N in
-# tests.multi. select-pages instead varies MULTI on one script via
+# tests.multi. select-range instead varies MULTI on one script via
 # -Dmultiplier. Future scatter sizes are more scripts, not more MULTI values.
 case "$SCRIPT" in
   select-scatter-*)
