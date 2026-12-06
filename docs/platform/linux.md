@@ -27,7 +27,7 @@ Classic Postgres lore ties readahead to **sequential scans**. That case was meas
 Newer evidence on a **scattered** index→heap pattern (`select-scatter-64`, the Relations miniature):
 
 - On **court** (NVIDIA DGX Spark), `read_ahead_kb=0` roughly **halved** select-scatter-64 throughput vs 128/2048, both cold and hot, before and after the coalescing fix. 128 vs 2048 was flat. So “some readahead” matters even when the access pattern does not look like a seqscan; **zero** is the dangerous setting.
-- On **twilight** (x86), a public `read_ahead_kb` ladder (sets **134–139**) shows the same shape: RA=0 soft (~¾ of 128+); **128 through 16384 flat**. Contiguous `select-contig` on the same host (sets **140–145**) is mostly flat across the ladder, with RA=0 only a mild dip at low concurrency.
+- On **twilight** (x86), a public `read_ahead_kb` ladder (sets **134–139**) shows the same shape: RA=0 soft (~¾ of 128+); **128 through 16384 flat**. A fixed contiguous-64 contrast (legacy sets **140–145**, formerly `select-range` / briefly `select-contig`) was flat with only a mild RA=0 dip — enough to show readahead still matters on a range walk, but the scaled `select-range` MULTI ladder is the better instrument for that pattern now.
 
 **OSM planet load (twilight, durable)** closes the classic sequential / bulk-write story. Same face as the PG19 durable cell, but with `read_ahead_kb=0` for the whole run (set **146**) vs the lab default **2048** (set **121**):
 

@@ -10,7 +10,7 @@ nav_order: 3
 
 Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell is `work_mem=1GB` (parallel=8/jit=off). **CPU 8** (c8: Q1/2/3/4/7/8/20/25) is the warm fast-band latency / executor mark; **Hot 4** / **Hot 8** (h4: Q19/33/34/35; h8 adds Q6/13/14/15) are the warm Memory-mark numbers (parallel / large-`work_mem`; same query IDs as farm `cb_h4`/`cb_h8`; also the out-of-box Mac collation cliffs under stock Darwin — [collation]({{ '/platform/collation/' | relative_url }})). **Cold 6** (c6: Q1/2/3/4/7/8) is the drop-cache NVMe sequential-read study set. **CB16** is `1000 / geomean(hot)` over C8∪H8 (16 of 43); full-suite **score** uses all 43. Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric. Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite; Abbey collation before/after).
 
 <!-- clickbench-leaderboard:begin -->
 
@@ -53,7 +53,7 @@ On the queries that take a while on every system (Q19/Q33/Q34/Q35), the M4 Max o
 
 ![ClickBench Q35 hot time vs average package power]({{ '/images/clickbench-leaderboard-q35-scatter.png' | relative_url }})
 
-With locale pinned, Q6/Q13/Q14/Q15 no longer show Darwin sort cliffs — architecture splits (Mac vs AMD vs Intel) show through at similar hot times and very different watts. Stock `en_US.UTF-8` Mac cliffs remain in the results DB tagged `(stock Darwin)` for platform validation ([collation]({{ '/platform/collation/' | relative_url }})).
+With locale pinned, Q6/Q13/Q14/Q15 no longer show Darwin sort cliffs — architecture splits (Mac vs AMD vs Intel) show through at similar hot times and very different watts. Stock vs pin before/after on Abbey: [How bad was stock Darwin?]({{ '/platform/collation/#how-bad-was-stock-darwin' | relative_url }}) (sets tagged `(stock Darwin)` stay out of this CPU board).
 
 ![ClickBench Q6 hot time vs average package power]({{ '/images/clickbench-leaderboard-q6-scatter.png' | relative_url }})
 

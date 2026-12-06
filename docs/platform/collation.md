@@ -14,6 +14,28 @@ ClickBench (and some OSM text work) can spend most of wall time in **locale coll
 
 This page is the operator recipe for **faster, UTF-8-capable** database defaults on PG **17+** (builtin provider). Older majors: use libc `"C"` / `C.UTF-8` or ICU as noted.
 
+<!-- clickbench-collation-h8-abbey:begin -->
+
+## How bad was stock Darwin?
+
+Abbey Hot 8 hot times before/after the database collation pin. **Stock** is set **26** (`libc/en_US.UTF-8`); **pin** is set **35** (`builtin/C.UTF-8`). Ratio is stock÷pin (higher = worse stock cliff). Q6/Q13/Q14/Q15 and Q34/Q35 are the sort cliffs; Q19/Q33 barely move.
+
+![Abbey Hot 8 stock Darwin vs builtin collation pin]({{ '/images/clickbench-collation-h8-abbey.png' | relative_url }})
+
+| q | stock | pin | ratio |
+| --- | --- | --- | --- |
+| Q6 | 177.0 | 8.9 | 20.0× |
+| Q13 | 123.9 | 4.7 | 26.3× |
+| Q14 | 160.2 | 5.6 | 28.8× |
+| Q15 | 124.7 | 5.4 | 23.3× |
+| Q19 | 39.7 | 42.8 | 0.9× |
+| Q33 | 61.7 | 64.1 | 1.0× |
+| Q34 | 135.8 | 15.0 | 9.1× |
+| Q35 | 134.6 | 14.8 | 9.1× |
+
+<!-- clickbench-collation-h8-abbey:end -->
+
+
 ## Choose a pin
 
 | Goal | Provider / locale | Encoding | Notes |

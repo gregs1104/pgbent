@@ -7,6 +7,7 @@ docs/leaderboards/clickbench-performance-power.md, plus:
   - suite average / peak package watts across the 43 faces
   - score vs average-watts scatter (prefer avg W over package energy)
   - Hot 8 (cb-h8) per-query platform scatters: hot seconds vs avg watts
+  - Abbey Hot 8 collation before/after (stock Darwin vs builtin pin)
   - suite columns for CPU 8 / Hot 4 / Hot 8 / CB16
 
 Subsets:
@@ -53,8 +54,13 @@ DEFAULT_CONN = "host=localhost dbname=results user=gsmith password=secret"
 HOT_SQL = REPO_ROOT / "reports" / "clickbench-faces-hot.sql"
 POWER_SQL = REPO_ROOT / "reports" / "clickbench-faces-power.sql"
 H8_SQL = REPO_ROOT / "reports" / "clickbench-h8-faces.sql"
+COLLATION_H8_SQL = REPO_ROOT / "reports" / "clickbench-collation-h8-abbey.sql"
 POWER_PAGE = REPO_ROOT / "docs" / "leaderboards" / "clickbench-performance-power.md"
+COLLATION_PAGE = REPO_ROOT / "docs" / "platform" / "collation.md"
 WATTS_IMAGE = REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-watts.png"
+COLLATION_H8_IMAGE = (
+    REPO_ROOT / "docs" / "images" / "clickbench-collation-h8-abbey.png"
+)
 # Legacy artifacts removed on regen once platform face charts landed.
 LEGACY_JOULES_IMAGE = (
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-joules.png"
@@ -79,6 +85,11 @@ JOULES_BEGIN = "<!-- clickbench-leaderboard-joules:begin -->"
 JOULES_END = "<!-- clickbench-leaderboard-joules:end -->"
 H8_BEGIN = "<!-- clickbench-leaderboard-h8-power:begin -->"
 H8_END = "<!-- clickbench-leaderboard-h8-power:end -->"
+COLLATION_H8_BEGIN = "<!-- clickbench-collation-h8-abbey:begin -->"
+COLLATION_H8_END = "<!-- clickbench-collation-h8-abbey:end -->"
+# Stock Darwin (cliff) vs builtin pin — distinct from Mac black on platform scatters.
+COLLATION_STOCK_COLOR = "#C44E52"
+COLLATION_PIN_COLOR = "#4C72B0"
 # Transient Memory-8 markers from the brief m8 rename.
 LEGACY_M8_BEGIN = "<!-- clickbench-leaderboard-m8-power:begin -->"
 LEGACY_M8_END = "<!-- clickbench-leaderboard-m8-power:end -->"
@@ -196,8 +207,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--hot-sql", type=Path, default=HOT_SQL)
     parser.add_argument("--power-sql", type=Path, default=POWER_SQL)
     parser.add_argument("--h8-sql", type=Path, default=H8_SQL)
+    parser.add_argument("--collation-h8-sql", type=Path, default=COLLATION_H8_SQL)
     parser.add_argument("--page", type=Path, default=POWER_PAGE)
+    parser.add_argument("--collation-page", type=Path, default=COLLATION_PAGE)
     parser.add_argument("--watts-image", type=Path, default=WATTS_IMAGE)
+    parser.add_argument(
+        "--collation-h8-image", type=Path, default=COLLATION_H8_IMAGE
+    )
     parser.add_argument(
         "--h8-image-dir",
         type=Path,
@@ -553,6 +569,126 @@ def plot_h8_platform_scatters(
     return plotted
 
 
+def plot_collation_h8_abbey(
+    df: pd.DataFrame,
+    output: Path,
+    show: bool = False,
+) -> pd.DataFrame:
+    """Grouped horizontal log-x bars: Abbey stock Darwin vs builtin pin (Hot 8)."""
+    need = {"q", "stock_s", "pin_s", "ratio"}
+    missing = need - set(df.columns)
+    if missing:
+        raise SystemExit(f"Collation H8 SQL missing columns: {sorted(missing)}")
+    pts = df.copy()
+    pts["q"] = pts["q"].astype(int)
+    pts["stock_s"] = pts["stock_s"].astype(float)
+    pts["pin_s"] = pts["pin_s"].astype(float)
+    pts["ratio"] = pts["ratio"].astype(float)
+    # Query-number order (Q6…Q35); ascending=False so Q6 is at the top.
+    pts = pts.sort_values("q", ascending=False)
+    if len(pts) != len(H8) or sorted(pts["q"].tolist()) != sorted(H8):
+        raise SystemExit(
+            f"Expected Hot-8 queries {sorted(H8)}, got {sorted(pts['q'].tolist())}"
+        )
+
+    use_pg18_style()
+    fig, ax = plt.subplots(figsize=(8.4, 5.6))
+    y = list(range(len(pts)))
+    height = 0.36
+    stock = pts["stock_s"].tolist()
+    pin = pts["pin_s"].tolist()
+    labels = [f"Q{q}" for q in pts["q"].tolist()]
+    ratios = pts["ratio"].tolist()
+
+    ax.barh(
+        [yi + height / 2 for yi in y],
+        stock,
+        height=height,
+        color=COLLATION_STOCK_COLOR,
+        label="Stock libc",
+        zorder=3,
+    )
+    ax.barh(
+        [yi - height / 2 for yi in y],
+        pin,
+        height=height,
+        color=COLLATION_PIN_COLOR,
+        label="PG builtin",
+        zorder=3,
+    )
+    ax.set_xscale("log")
+    ax.set_xlabel("Hot time (seconds, log scale)")
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels)
+    ax.set_title("MacOS Hot 8:  Darwin collation vs PG")
+    xmax = max(max(stock), max(pin))
+    ax.set_xlim(0.5, xmax * 2.2)
+    for yi, stock_s, pin_s, ratio in zip(y, stock, pin, ratios):
+        tip = max(stock_s, pin_s)
+        ax.text(
+            tip * 1.08,
+            yi,
+            f"{ratio:.1f}×",
+            va="center",
+            ha="left",
+            fontsize=14,
+            color="#333333",
+        )
+    ax.grid(True, which="major", axis="x", linestyle="--", alpha=0.4)
+    ax.grid(True, which="minor", axis="x", linestyle=":", alpha=0.25)
+    # Two-line legend in-grid; vertical tweak via bbox_to_anchor y (axes fraction).
+    # 0.18 was a hair into Q19; 0.16 gives a little clearance.
+    ax.legend(
+        loc="lower left",
+        bbox_to_anchor=(0.0, 0.16),
+        bbox_transform=ax.transAxes,
+        framealpha=0.92,
+        borderaxespad=0,
+        fontsize=18,
+    )
+    fig.tight_layout()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=160, bbox_inches="tight")
+    print(f"Wrote {output}")
+    if show:
+        plt.show()
+    plt.close(fig)
+    return pts
+
+
+def collation_h8_markdown(df: pd.DataFrame) -> str:
+    """Marked block for docs/platform/collation.md before/after section."""
+    stock_set = int(df["stock_set"].iloc[0]) if "stock_set" in df.columns else "?"
+    pin_set = int(df["pin_set"].iloc[0]) if "pin_set" in df.columns else "?"
+    rows = []
+    show = df.copy()
+    show["q"] = show["q"].astype(int)
+    show = show.sort_values("q")
+    for _, r in show.iterrows():
+        rows.append(
+            {
+                "q": f"Q{int(r['q'])}",
+                "stock": f"{float(r['stock_s']):.1f}",
+                "pin": f"{float(r['pin_s']):.1f}",
+                "ratio": f"{float(r['ratio']):.1f}×",
+            }
+        )
+    table = markdown_table(rows, ["q", "stock", "pin", "ratio"])
+    return (
+        f"{COLLATION_H8_BEGIN}\n\n"
+        "## How bad was stock Darwin?\n\n"
+        "Abbey Hot 8 hot times before/after the database collation pin. "
+        f"**Stock** is set **{stock_set}** (`libc/en_US.UTF-8`); **pin** is set "
+        f"**{pin_set}** (`builtin/C.UTF-8`). Ratio is stock÷pin (higher = worse "
+        "stock cliff). Q6/Q13/Q14/Q15 and Q34/Q35 are the sort cliffs; Q19/Q33 "
+        "barely move.\n\n"
+        "![Abbey Hot 8 stock Darwin vs builtin collation pin]"
+        "({{ '/images/clickbench-collation-h8-abbey.png' | relative_url }})\n\n"
+        f"{table}\n\n"
+        f"{COLLATION_H8_END}"
+    )
+
+
 def h8_scatter_markdown(queries: list[int]) -> str:
     if not queries:
         return (
@@ -582,9 +718,9 @@ def h8_scatter_markdown(queries: list[int]) -> str:
     parts.append(
         "With locale pinned, Q6/Q13/Q14/Q15 no longer show Darwin sort cliffs — "
         "architecture splits (Mac vs AMD vs Intel) show through at similar "
-        "hot times and very different watts. Stock `en_US.UTF-8` Mac cliffs "
-        "remain in the results DB tagged `(stock Darwin)` for platform "
-        "validation ([collation]({{ '/platform/collation/' | relative_url }})).\n"
+        "hot times and very different watts. Stock vs pin before/after on Abbey: "
+        "[How bad was stock Darwin?]({{ '/platform/collation/#how-bad-was-stock-darwin' | relative_url }}) "
+        "(sets tagged `(stock Darwin)` stay out of this CPU board).\n"
     )
     for q in m8_only:
         parts.append(
@@ -763,6 +899,10 @@ def main() -> None:
     h8_queries = plot_h8_platform_scatters(
         h8_df, args.h8_image_dir, show=args.show
     )
+    collation_df = fetch_sql_table(args.collation_h8_sql, args.conn)
+    plot_collation_h8_abbey(
+        collation_df, args.collation_h8_image, show=args.show
+    )
     remove_legacy_images()
 
     if not args.page.exists():
@@ -779,6 +919,27 @@ def main() -> None:
         text, H8_BEGIN, H8_END, h8_scatter_markdown(h8_queries)
     )
     text = replace_marked_block(text, DETAIL_BEGIN, DETAIL_END, detail_markdown(hot))
+
+    if not args.collation_page.exists():
+        raise SystemExit(f"Missing page {args.collation_page}")
+    coll_text = args.collation_page.read_text(encoding="utf-8")
+    # Place the before/after block after the opening recipe sentence.
+    coll_anchor = (
+        "This page is the operator recipe for **faster, UTF-8-capable** "
+        "database defaults on PG **17+** (builtin provider). Older majors: "
+        "use libc `\"C\"` / `C.UTF-8` or ICU as noted."
+    )
+    coll_text = ensure_marked_section(
+        coll_text, COLLATION_H8_BEGIN, COLLATION_H8_END, coll_anchor
+    )
+    coll_text = replace_marked_block(
+        coll_text,
+        COLLATION_H8_BEGIN,
+        COLLATION_H8_END,
+        collation_h8_markdown(collation_df),
+    )
+    args.collation_page.write_text(coll_text, encoding="utf-8")
+    print(f"Updated {args.collation_page}")
 
     intro = (
         "Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. "
@@ -807,7 +968,8 @@ def main() -> None:
     regen = (
         "Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR=\"$PWD/.matplotlib-cache\" "
         ".venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` "
-        "(faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite)."
+        "(faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite; "
+        "Abbey collation before/after)."
     )
     text = re.sub(r"Regenerate:.*", regen, text, count=1)
 
