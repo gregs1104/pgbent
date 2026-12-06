@@ -623,7 +623,7 @@ gate OS cutover. See [ARM study § Next probes](../../../docs/studies/arm-random
    optionally **1**) beside **64**; cold/hot miss grid on **court +
    twilight**. Standard single-row SELECT is the **select-1** end of the
    family; scatter sizes are separate scripts with matching `MULTI=N`
-   (not `select-pages`-style MULTI on one file).
+   (not `select-range`-style MULTI on one file).
 
 ## After 19rc1 release snapshot: OS upgrades (siren, twilight)
 
@@ -1212,14 +1212,13 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
 5. **`util/results-parse`** (renamed from `pgbench-init-parse`; old name is a
    shim). Path keyed on `script` prefix (`clickbench*`) → JSON
    (`load_time` / `data_size` and/or `queries` + `query_count` +
-   `hot_geomean` / `hot_max` / `cb_h4` / `cb_h8`). **`tps`:** load = MB/s
+   `hot_geomean` / `hot_max` / `cb_c8` / `cb_h4` / `cb_h8` / `cb16_score`;
+   legacy `cb_h4`/`cb_h8` aliases). **`tps`:** load = MB/s
    (`data_size`/`load_time`); query = `round(1000 / hot_geomean)` where hot
    is `min(try2,try3)` per query (full suite). Query **`max_latency`** =
-   `hot_max` (worst hot time, seconds). **Hard-parts CPU times** (OSM
-   hard-phase sum analogue; fixed query IDs, not re-thresholded; lower
-   better, same size band as OSM `index_kips`): **`cb_h4`** = `sum(hot)` on
-   Q19/Q33/Q34/Q35 (everywhere ≥~40s; primary PG CPU comparison); **`cb_h8`**
-   adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs).
+   `hot_max` (worst hot time, seconds). **Subset scores** (fixed query IDs):
+   **`cb_c8`** = Q1/2/3/4/7/8/20/25; **`cb_h4`** = Q19/33/34/35; **`cb_h8`**
+   adds Q6/13/14/15; **`cb16_score`** = `1000/geomean` over C8∪H8.
 6. **Incomplete-run gate in `benchwarmer`.** `clickbench-load*` needs
    `Load time:`; other `clickbench*` needs a timing-array line. OSM still
    needs `osm2pgsql took … overall`.

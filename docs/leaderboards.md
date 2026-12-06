@@ -96,8 +96,8 @@ Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bi
 
 ## ClickBench
 
-ClickBench 43-query face hot times on court / twilight / siren / abbey (16GB pins on Intel/Spark/Mac; siren’s first AMD cell is 1GB). **cb-h4** sums hard-part hot seconds on Q19/Q33/Q34/Q35 (everywhere ≥~40s; lower better); **cb-h8** adds Q6/Q13/Q14/Q15 — PG CPU mark for parallel/`work_mem`-heavy queries, and still the out-of-box Mac collation cliffs (platform validation: bad sort shows up here); full-suite **score** is `1000 / geomean(hot)` over all 43.
+ClickBench 43-query face hot times on court / twilight / siren / abbey (16GB pins on Intel/Spark/Mac; siren’s first AMD cell is 1GB). **CPU 8** sums warm fast-band hot seconds (Q1/2/3/4/7/8/20/25); **Hot 4** / **Hot 8** sum the Memory-mark faces (Q19/33/34/35; + Q6/13/14/15 — farm `cb_h4`/`cb_h8`) — also the out-of-box Mac collation cliffs (platform validation). **Cold 6** (Q1/2/3/4/7/8) is the drop-cache NVMe study set. **CB16** is `1000 / geomean(hot)` over C8∪H8; full-suite **score** uses all 43.
 
 Detail: [ClickBench Leaders: Performance vs. Power]({{ '/leaderboards/clickbench-performance-power/' | relative_url }}).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 platform scatters).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite).

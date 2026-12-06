@@ -1,6 +1,6 @@
--- cb-h8 hard-query faces from the published work_mem=16GB pin set.
+-- Hot 8 (cb-h8) faces from the published work_mem=16GB pin set.
 -- One row per (server, q): hot seconds + average package watts.
--- Q6/13/14/15/19/33/34/35.
+-- Q6/13/14/15/19/33/34/35 (warm Memory mark: parallel / large work_mem).
 
 -- Face ranking: reports/clickbench_face_sets.sql (keep in sync).
 WITH face_sets AS (

@@ -10,11 +10,17 @@
 #   ./newset "$(util/clickbench-set-info all)"
 #   util/clickbench-set-info h4
 #   util/clickbench-set-info h8
+#   util/clickbench-set-info c8
+#   util/clickbench-set-info c6
+#   util/clickbench-set-info cb16
 #
 # Scope (first arg):
-#   all  — board cell (default): "ClickBench faces — all 43 hot, …"
-#   h4   — "ClickBench faces — cb-h4, …"
-#   h8   — "ClickBench faces — cb-h8, …"
+#   all   — board cell (default): "ClickBench faces — all 43 hot, …"
+#   h4    — Hot 4 (Q19/33/34/35); m4 accepted as alias
+#   h8    — Hot 8 (+ Q6/13/14/15); m8 accepted as alias
+#   c8    — CPU 8 (Q1/2/3/4/7/8/20/25)
+#   c6    — Cold 6 (Q1/2/3/4/7/8) drop-cache NVMe study
+#   cb16  — C8 + H8 combined
 #
 # Reads live GUCs + TESTDB locale when reachable (config/params or env).
 
@@ -26,10 +32,13 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 SCOPE="${1:-all}"
 case "$SCOPE" in
   all|ALL) HEAD='ClickBench faces — all 43 hot' ;;
-  h4|H4|cb-h4) HEAD='ClickBench faces — cb-h4' ;;
-  h8|H8|cb-h8) HEAD='ClickBench faces — cb-h8' ;;
+  h4|H4|cb-h4|m4|M4|cb-m4) HEAD='ClickBench faces — cb-h4' ;;
+  h8|H8|cb-h8|m8|M8|cb-m8) HEAD='ClickBench faces — cb-h8' ;;
+  c8|C8|cb-c8) HEAD='ClickBench faces — cb-c8' ;;
+  c6|C6|cb-c6|cold6|cold) HEAD='ClickBench faces — cb-c6' ;;
+  cb16|CB16|c16) HEAD='ClickBench faces — cb-16' ;;
   *)
-    echo "usage: $0 {all|h4|h8}" >&2
+    echo "usage: $0 {all|h4|h8|c8|c6|cb16}" >&2
     exit 1
     ;;
 esac

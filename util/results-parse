@@ -144,28 +144,54 @@ QUERY_TRIES_RE = re.compile(
 )
 
 
-# Fixed hard-parts query sets (1-based Q numbers). Membership is fixed —
+# Fixed subset query sets (1-based Q numbers). Membership is fixed —
 # do not re-threshold per host.
-CB_H4_QUERIES = (19, 33, 34, 35)  # everywhere ≥~40s; primary PG CPU pin
-CB_H8_QUERIES = (6, 13, 14, 15, 19, 33, 34, 35)  # + Mac-only 100s+ cliffs
+CB_H4_QUERIES = (19, 33, 34, 35)  # Hot 4 — warm Memory mark
+CB_H8_QUERIES = (6, 13, 14, 15, 19, 33, 34, 35)  # Hot 8
+CB_C8_QUERIES = (1, 2, 3, 4, 7, 8, 20, 25)  # CPU 8 — warm fast-band
+CB_C6_QUERIES = (1, 2, 3, 4, 7, 8)  # Cold 6 — drop-cache NVMe study
+CB_16_QUERIES = tuple(sorted(set(CB_C8_QUERIES) | set(CB_H8_QUERIES)))
 
 
 def _geomean(values):
     return math.exp(sum(math.log(v) for v in values) / len(values))
 
 
-def _hard_parts_scores(hots):
-    """Return cb_h4 / cb_h8 from 0-based hot list (full suite order).
+def _subset_scores(hots):
+    """Return Hot/CPU/Cold/CB16 scores from 0-based hot list (full suite order).
 
-    Sum of fixed hard-query hot times (seconds, rounded). Lower is better —
-    same magnitude band as OSM index_kips, inverted sense (pgbent prefers
-    adding worst-case wall time over averaging).
+    c8 / h4 / h8 / c6 are round(sum(hot)) over fixed query IDs — lower better
+    (OSM index_kips analogue, inverted sense). cb16_score is
+    round(1000 / geomean(hot)) over C8∪H8 — higher is better.
+    cb_m4 / cb_m8 aliases mirror h4 / h8 for the brief Memory rename.
     """
     out = {}
-    if len(hots) < 35:
+    n = len(hots)
+    if n < 35:
         return out
-    for key, qs in (("cb_h4", CB_H4_QUERIES), ("cb_h8", CB_H8_QUERIES)):
-        out[key] = int(round(sum(hots[q - 1] for q in qs)))
+
+    def subset_sum(qs):
+        if n < max(qs):
+            return None
+        return int(round(sum(hots[q - 1] for q in qs)))
+
+    h4 = subset_sum(CB_H4_QUERIES)
+    h8 = subset_sum(CB_H8_QUERIES)
+    c8 = subset_sum(CB_C8_QUERIES) if n >= max(CB_C8_QUERIES) else None
+    c6 = subset_sum(CB_C6_QUERIES) if n >= max(CB_C6_QUERIES) else None
+    if h4 is not None:
+        out["cb_h4"] = h4
+        out["cb_m4"] = h4  # brief Memory-rename alias
+    if h8 is not None:
+        out["cb_h8"] = h8
+        out["cb_m8"] = h8
+    if c8 is not None:
+        out["cb_c8"] = c8
+    if c6 is not None:
+        out["cb_c6"] = c6
+    if n >= max(CB_16_QUERIES):
+        cb16_hots = [hots[q - 1] for q in CB_16_QUERIES]
+        out["cb16_score"] = int(round(1000.0 / _geomean(cb16_hots)))
     return out
 
 
@@ -176,9 +202,9 @@ def parse_clickbench(filepath):
     a geometric mean across queries. benchwarmer stamps
     tps = round(1000 / hot_geomean) for query-phase rows.
 
-    Hard-parts CPU scores (OSM hard-phase sum analogue): cb_h4 / cb_h8 are
-    round(sum(hot)) over fixed query IDs — lower is better; primary PG CPU
-    comparison is cb_h4; cb_h8 adds Mac-only 100s+ cliffs (Q6/13/14/15).
+    Subset scores: cb_c8 / cb_h4 / cb_h8 / cb_c6 are round(sum(hot)) over fixed
+    query IDs (lower better); cb16_score is 1000/geomean over C8∪H8 (higher
+    better). cb_m4 / cb_m8 aliases match cb_h4 / cb_h8.
     """
     out = {}
     queries = []
@@ -214,7 +240,7 @@ def parse_clickbench(filepath):
             out['hot_geomean'] = round(_geomean(valid), 6)
             # Worst hot try — stamped into tests.max_latency (seconds).
             out['hot_max'] = round(max(valid), 6)
-            out.update(_hard_parts_scores(valid))
+            out.update(_subset_scores(valid))
     return out
 
 

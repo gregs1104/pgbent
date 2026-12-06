@@ -1,0 +1,121 @@
+#!/bin/bash
+# Cold 6 — drop-cache NVMe sequential-read faces (Q1 / 2 / 3 / 4 / 7 / 8).
+#
+# Before each query: drop OS page cache (and optionally restart the test
+# cluster so shared_buffers is empty too), then run cb-N with
+# CLICKBENCH_WARMUPS=0. Default CLICKBENCH_TRIES=3 so try1 is cold and
+# try2/try3 show the warm cliff in the same artifacts — useful when grading
+# which faces track sequential NVMe read speed.
+#
+# Expects an existing clickbench DB (wl/clickbench + clickbench-load) and
+# params already carrying BENCHBIN / TESTDB / CLICKBENCH_DIR. Uses
+# ./benchwarmer 1 like wl/clickbench-faces.
+#
+# Usage (from pgbent root, as the DUT postgres user):
+#   wl/clickbench-cold6
+#   PGVER=19 CLUSTER=main RESTART=1 wl/clickbench-cold6
+#   RESTART=0 wl/clickbench-cold6          # OS drop only (keep shared_buffers)
+#   SKIP_NEWSET=1 wl/clickbench-cold6      # append to current set
+#
+# Env:
+#   QUERIES              default "1 2 3 4 7 8"
+#   PGVER / CLUSTER      Linux restart+drop target (default 19 / main)
+#   RESTART              default 1 — pgbent_drop_caches VER CLUSTER
+#                        0 = OS drop only (`pgbent_drop_caches` with no args)
+#   PGBENT_DROP_CACHES   default /usr/local/bin/pgbent_drop_caches
+#   CLICKBENCH_WARMUPS   forced to 0
+#   CLICKBENCH_TRIES     default 3 (try1 cold; try2/try3 warm)
+#   SKIP_NEWSET          default 0
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+QUERIES="${QUERIES:-1 2 3 4 7 8}"
+QUERIES="$(echo "$QUERIES" | xargs)"
+PGVER="${PGVER:-19}"
+CLUSTER="${CLUSTER:-main}"
+RESTART="${RESTART:-1}"
+PGBENT_DROP_CACHES="${PGBENT_DROP_CACHES:-/usr/local/bin/pgbent_drop_caches}"
+export CLICKBENCH_WARMUPS=0
+export CLICKBENCH_TRIES="${CLICKBENCH_TRIES:-3}"
+
+ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
+sudo_n() { sudo -n "$@"; }
+
+. ./config
+. ./params
+
+if [ -z "${BENCHBIN:-}" ] || [ ! -x "${BENCHBIN}" ]; then
+  echo "error: run wl/clickbench first (BENCHBIN not set)" >&2
+  exit 1
+fi
+
+if [ ! -x "$PGBENT_DROP_CACHES" ]; then
+  echo "error: drop-cache helper missing: $PGBENT_DROP_CACHES" >&2
+  exit 1
+fi
+
+# Local gitignored tests/cb-N.sql (newer util/clickbench has `scripts`;
+# older farm checkouts may already have the stubs from a prior faces run).
+if [ ! -f tests/cb-1.sql ]; then
+  CLICKBENCH_DIR="${CLICKBENCH_DIR:-$HOME/sources/clickbench}" \
+    "$BENCHBIN" scripts
+fi
+for q in $QUERIES; do
+  if [ ! -f "tests/cb-${q}.sql" ]; then
+    echo "error: missing tests/cb-${q}.sql — run a newer util/clickbench scripts" >&2
+    exit 1
+  fi
+done
+
+cold_drop() {
+  # Flush dirty buffers before wiping the OS cache.
+  if [ -n "${TESTPSQL:-}" ]; then
+    $TESTPSQL -c "CHECKPOINT;" >/dev/null 2>&1 || true
+  fi
+  if [ "$RESTART" = "1" ]; then
+    echo "$(ts) cold drop: $PGBENT_DROP_CACHES $PGVER $CLUSTER (restart + OS cache)"
+    sudo_n "$PGBENT_DROP_CACHES" "$PGVER" "$CLUSTER"
+  else
+    echo "$(ts) cold drop: $PGBENT_DROP_CACHES (OS cache only)"
+    sudo_n "$PGBENT_DROP_CACHES"
+  fi
+}
+
+# Prefer util/clickbench-set-info when it knows c6; otherwise stamp locally.
+if [ "${SKIP_NEWSET:-0}" != "1" ]; then
+  if FACE_INFO=$(./util/clickbench-set-info c6 2>/dev/null); then
+    :
+  else
+    FACE_INFO="ClickBench faces — cb-c6"
+    wm=$($TESTPSQL -Atc "SHOW work_mem" 2>/dev/null || true)
+    par=$($TESTPSQL -Atc "SHOW max_parallel_workers_per_gather" 2>/dev/null || true)
+    jit=$($TESTPSQL -Atc "SHOW jit" 2>/dev/null || true)
+    [ -n "$wm" ] && FACE_INFO="${FACE_INFO}, work_mem=${wm}"
+    if [ -n "$par" ] || [ -n "$jit" ]; then
+      FACE_INFO="${FACE_INFO}, parallel=${par:-?}/jit=${jit:-?}"
+    fi
+    FACE_INFO="${FACE_INFO}, cold=drop_caches"
+  fi
+  ./newset "$FACE_INFO"
+fi
+
+echo "$(ts) clickbench-cold6 start queries=[$QUERIES] RESTART=$RESTART WARMUPS=$CLICKBENCH_WARMUPS TRIES=$CLICKBENCH_TRIES"
+
+cp params params.orig
+for q in $QUERIES; do
+  if ! [[ "$q" =~ ^[0-9]+$ ]] || [ "$q" -lt 1 ] || [ "$q" -gt 43 ]; then
+    echo "error: bad query number: $q" >&2
+    exit 1
+  fi
+  cold_drop
+  cp params.orig params
+  echo "SCRIPT=\"cb-${q}\"" >> params
+  echo "$(ts) running cb-${q}"
+  ./benchwarmer 1
+done
+cp params.orig params
+
+n=$(echo "$QUERIES" | wc -w | tr -d ' ')
+echo "$(ts) clickbench-cold6 finished ($n queries)"
+util/notify-done done "clickbench-cold6 done ($n queries)"

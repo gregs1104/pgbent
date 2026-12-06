@@ -1,7 +1,7 @@
 -- Per-server package energy for the published ClickBench face pin
 -- (work_mem=16GB; prefer parallel=8/jit=off fairness). One row per host:
 -- suite kJ = sum of 1-second package integrals over all 43 cb-N faces;
--- h4_kj = same for Q19/33/34/35. avg/max package watts across those faces.
+-- h4_kj = same for Hot 4 (Q19/33/34/35). avg/max package watts across those faces.
 
 -- Face ranking: reports/clickbench_face_sets.sql (keep in sync).
 WITH face_sets AS (

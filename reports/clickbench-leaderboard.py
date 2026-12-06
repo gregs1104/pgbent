@@ -6,8 +6,15 @@ Writes the farm face hot table into
 docs/leaderboards/clickbench-performance-power.md, plus:
   - suite average / peak package watts across the 43 faces
   - score vs average-watts scatter (prefer avg W over package energy)
-  - cb-h8 per-query platform scatters: hot seconds vs average watts
-    (one chart per hard query; no single-host traces)
+  - Hot 8 (cb-h8) per-query platform scatters: hot seconds vs avg watts
+  - suite columns for CPU 8 / Hot 4 / Hot 8 / CB16
+
+Subsets:
+  Hot 4 (H4)  Q19/33/34/35     warm Memory mark (parallel / large work_mem)
+  Hot 8 (H8)  + Q6/13/14/15
+  CPU 8 (C8)  Q1/2/3/4/7/8/20/25  warm fast-band latency
+  Cold 6 (C6) Q1/2/3/4/7/8         drop-cache NVMe sequential-read study
+  CB16        C8 ∪ H8              geo-score over those 16
 
 Usage:
     MPLBACKEND=Agg python3 reports/clickbench-leaderboard.py --from-db
@@ -56,7 +63,7 @@ LEGACY_TRACE_IMAGES = (
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-load-disk.png",
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-query-power.png",
     REPO_ROOT / "docs" / "images" / "clickbench-leaderboard-query-runnable.png",
-    # Retired single-host cb-h8 package-power time series.
+    # Retired single-host Hot-8 package-power time series.
     *(
         REPO_ROOT / "docs" / "images" / f"clickbench-leaderboard-q{q}-power.png"
         for q in (6, 13, 14, 15, 19, 33, 34, 35)
@@ -67,11 +74,14 @@ BLOCK_BEGIN = "<!-- clickbench-leaderboard:begin -->"
 BLOCK_END = "<!-- clickbench-leaderboard:end -->"
 WATTS_BEGIN = "<!-- clickbench-leaderboard-watts:begin -->"
 WATTS_END = "<!-- clickbench-leaderboard-watts:end -->"
-# Older marker names — rewritten to WATTS_* on regen.
+# Older marker names — rewritten / dropped on regen.
 JOULES_BEGIN = "<!-- clickbench-leaderboard-joules:begin -->"
 JOULES_END = "<!-- clickbench-leaderboard-joules:end -->"
 H8_BEGIN = "<!-- clickbench-leaderboard-h8-power:begin -->"
 H8_END = "<!-- clickbench-leaderboard-h8-power:end -->"
+# Transient Memory-8 markers from the brief m8 rename.
+LEGACY_M8_BEGIN = "<!-- clickbench-leaderboard-m8-power:begin -->"
+LEGACY_M8_END = "<!-- clickbench-leaderboard-m8-power:end -->"
 DETAIL_BEGIN = "<!-- clickbench-leaderboard-detail:begin -->"
 DETAIL_END = "<!-- clickbench-leaderboard-detail:end -->"
 TRACES_BEGIN = "<!-- clickbench-leaderboard-traces:begin -->"
@@ -91,22 +101,30 @@ FULL_CPU = {
     "court": "NVIDIA P4242",
     "abbey": "Apple M4 Max Studio",
 }
+# Hot 4 / Hot 8 (H4/H8) — warm-cache Memory mark (parallel / large work_mem).
+# Same query IDs the farm already labels cb_h4 / cb_h8 (not "Hard" anymore).
 H4 = (19, 33, 34, 35)
-H8_ONLY = (6, 13, 14, 15)  # Mac-cliff adds on top of H4
+H8_ONLY = (6, 13, 14, 15)  # adds on top of H4
 H8 = H8_ONLY + H4
-# Page / chart order: shared hard set first, then H8 additions.
+# Page / chart order: long Hot-4 phases first, then H8 additions.
 H8_DISPLAY = H4 + H8_ONLY
+# CPU 8 — warm fast-band latency / executor sharpness (no overlap with H8).
+C8 = (1, 2, 3, 4, 7, 8, 20, 25)
+# Cold 6 — scan faces for drop-cache NVMe sequential-read study (subset of C8).
+C6 = (1, 2, 3, 4, 7, 8)
+# CB16 = C8 ∪ H8 (16 of 43 faces).
+CB16 = tuple(sorted(set(C8) | set(H8)))
 SCATTER_MARKER_SIZE = 90
 
 WATTS_LABEL_OVERRIDES = {
-    # Same short labels as the suite table / H8 scatters.
+    # Same short labels as the suite table / Hot-8 scatters.
     "M4 Max": LabelOffset(0, 16, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -16, ha="center", va="top"),
     "i5-13600K": LabelOffset(-16, 0, ha="right", va="center"),
     "R5 9600X": LabelOffset(16, 0, ha="left", va="center"),
 }
 
-# Short labels on the crowded Apple-cliff queries.
+# Short labels on the crowded Hot-8 queries.
 H8_SCATTER_LABEL_OVERRIDES = {
     "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
     "NVIDIA P4242": LabelOffset(0, -14, ha="center", va="top"),
@@ -184,7 +202,7 @@ def parse_args() -> argparse.Namespace:
         "--h8-image-dir",
         type=Path,
         default=REPO_ROOT / "docs" / "images",
-        help="Directory for clickbench-leaderboard-qN-scatter.png",
+        help="Directory for clickbench-leaderboard-qN-scatter.png (Hot 8)",
     )
     parser.add_argument("--conn", default=os.environ.get("RESULTS_CONN", DEFAULT_CONN))
     parser.add_argument("--show", action="store_true")
@@ -281,17 +299,30 @@ def suite_stats(df: pd.DataFrame) -> dict[str, dict[str, float | None]]:
         hots = list(by_q.values())
         gm = geomean(hots)
 
-        def hard_sum(qs: tuple[int, ...]) -> float | None:
+        def subset_sum(qs: tuple[int, ...]) -> float | None:
             vals = [by_q[q] for q in qs if q in by_q]
             if len(vals) != len(qs):
                 return None
             return sum(vals)
 
+        def subset_geomean(qs: tuple[int, ...]) -> float | None:
+            vals = [by_q[q] for q in qs if q in by_q]
+            if len(vals) != len(qs):
+                return None
+            return geomean(vals)
+
+        c8_sum = subset_sum(C8)
+        h4_sum = subset_sum(H4)
+        h8_sum = subset_sum(H8)
+        cb16_gm = subset_geomean(CB16)
         stats[server] = {
             "n": float(len(by_q)),
             "hot_geomean": gm,
-            "cb_h4": hard_sum(H4),
-            "cb_h8": hard_sum(H8),
+            "c8": c8_sum,
+            "h4": h4_sum,
+            "h8": h8_sum,
+            "cb16": (c8_sum + h8_sum) if c8_sum is not None and h8_sum is not None else None,
+            "cb16_score": round(1000.0 / cb16_gm) if cb16_gm else None,
             "score": round(1000.0 / gm) if gm else None,
         }
     return stats
@@ -301,9 +332,10 @@ def power_by_server(power_df: pd.DataFrame) -> dict[str, dict[str, float | None]
     out: dict[str, dict[str, float | None]] = {}
     for _, row in power_df.iterrows():
         server = str(row["server"])
+        h4_key = "h4_kj" if "h4_kj" in power_df.columns else "m4_kj"
         out[server] = {
             "suite_kj": float(row["suite_kj"]) if not pd.isna(row["suite_kj"]) else None,
-            "h4_kj": float(row["h4_kj"]) if not pd.isna(row["h4_kj"]) else None,
+            "h4_kj": float(row[h4_key]) if not pd.isna(row[h4_key]) else None,
             "avg_pkg": float(row["avg_pkg"]) if not pd.isna(row["avg_pkg"]) else None,
             "max_pkg": float(row["max_pkg"]) if not pd.isna(row["max_pkg"]) else None,
             "n_power": float(row["n_power"]) if not pd.isna(row["n_power"]) else 0.0,
@@ -447,14 +479,14 @@ def plot_h8_platform_scatters(
     image_dir: Path,
     show: bool = False,
 ) -> list[int]:
-    """One platform scatter per cb-h8 query: hot seconds vs average watts."""
+    """One platform scatter per Hot-8 query: hot seconds vs average watts."""
     if h8_df.empty:
-        print("No cb-h8 face rows — skipping hard-query scatters")
+        print("No Hot-8 face rows — skipping Hot-8 scatters")
         return []
 
     missing_q = [q for q in H8 if h8_df[h8_df["q"] == q].empty]
     if missing_q:
-        raise SystemExit(f"Missing cb-h8 queries in face power data: {missing_q}")
+        raise SystemExit(f"Missing Hot-8 queries in face power data: {missing_q}")
 
     image_dir.mkdir(parents=True, exist_ok=True)
     plotted: list[int] = []
@@ -525,23 +557,24 @@ def h8_scatter_markdown(queries: list[int]) -> str:
     if not queries:
         return (
             f"{H8_BEGIN}\n\n"
-            "_No cb-h8 platform scatters yet._\n\n"
+            "_No Hot-8 platform scatters yet._\n\n"
             f"{H8_END}"
         )
-    h4 = [q for q in queries if q in H4]
-    h8_only = [q for q in queries if q in H8_ONLY]
+    m4 = [q for q in queries if q in H4]
+    m8_only = [q for q in queries if q in H8_ONLY]
     parts = [
         f"{H8_BEGIN}\n",
         "---\n",
-        "## Hard-query platform scatters\n",
+        "## Hot-query platform scatters\n",
         "Hot time vs average package watts on twilight / siren / court / abbey. "
-        "Y is inverted so **faster is up**; left is cooler. **cb-h4** is "
-        "Q19/33/34/35; **cb-h8** adds Q6/13/14/15 (parallel/`work_mem` CPU mark; "
-        "Abbey here is the builtin `C.UTF-8` pin).\n",
+        "Y is inverted so **faster is up**; left is cooler. **Hot 4** "
+        "(cb-h4) is Q19/33/34/35; **Hot 8** (cb-h8) adds Q6/13/14/15 — "
+        "Memory mark (parallel / large-`work_mem`); Abbey here is the "
+        "builtin `C.UTF-8` pin.\n",
         "On the queries that take a while on every system (Q19/Q33/Q34/Q35), "
         "the M4 Max often leads at much lower package power.\n",
     ]
-    for q in h4:
+    for q in m4:
         parts.append(
             f"![ClickBench Q{q} hot time vs average package power]"
             f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
@@ -553,7 +586,7 @@ def h8_scatter_markdown(queries: list[int]) -> str:
         "remain in the results DB tagged `(stock Darwin)` for platform "
         "validation ([collation]({{ '/platform/collation/' | relative_url }})).\n"
     )
-    for q in h8_only:
+    for q in m8_only:
         parts.append(
             f"![ClickBench Q{q} hot time vs average package power]"
             f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
@@ -563,7 +596,7 @@ def h8_scatter_markdown(queries: list[int]) -> str:
 
 
 def detail_markdown(df: pd.DataFrame) -> str:
-    """Full per-query hot table — appendix after the hard-query story."""
+    """Full per-query hot table — appendix after the Hot-8 story."""
     detail_cols = ["q"] + [SHORT_CPU[s] for s in SERVERS]
     detail_rows = [
         {
@@ -603,9 +636,10 @@ def block_markdown(
         "server",
         "cpu",
         "set",
-        "hot_geomean",
-        "cb_h4",
-        "cb_h8",
+        "c8",
+        "h4",
+        "h8",
+        "cb16",
         "score",
         "avg_pkg",
         "max_pkg",
@@ -615,9 +649,14 @@ def block_markdown(
             "server": server,
             "cpu": SHORT_CPU[server],
             "set": sets.get(server, ""),
-            "hot_geomean": fmt_hot(stats[server]["hot_geomean"]),
-            "cb_h4": fmt_sum(stats[server]["cb_h4"]),
-            "cb_h8": fmt_sum(stats[server]["cb_h8"]),
+            "c8": fmt_sum(stats[server]["c8"]),
+            "h4": fmt_sum(stats[server]["h4"]),
+            "h8": fmt_sum(stats[server]["h8"]),
+            "cb16": (
+                int(stats[server]["cb16_score"])
+                if stats[server]["cb16_score"] is not None
+                else ""
+            ),
             "score": (
                 int(stats[server]["score"])
                 if stats[server]["score"] is not None
@@ -629,16 +668,18 @@ def block_markdown(
         for server in SERVERS
     ]
 
-    # Suite → score-vs-watts (per-query table is DETAIL after hard scatters).
+    # Suite → score-vs-watts (per-query table is DETAIL after Hot-8 scatters).
     return (
         f"{BLOCK_BEGIN}\n\n"
         f"Face hot times on **twilight** / **siren** / **court** / **abbey** "
         f"({set_note}). "
         f"**Hot** is `min(try2, try3)` seconds (lower better). "
-        f"**score** is `round(1000 / geomean(hot))` over all 43; "
-        f"**cb-h4** / **cb-h8** sum hard-part hot seconds "
-        f"(Q19/33/34/35; plus Q6/13/14/15 — parallel/`work_mem` CPU mark; "
-        f"stock Darwin cliffs stay in set tagged `(stock Darwin)`, not this board). "
+        f"**c8** / **h4** / **h8** sum subset hot seconds "
+        f"(CPU 8 = Q1/2/3/4/7/8/20/25; Hot 4 = Q19/33/34/35; "
+        f"Hot 8 adds Q6/13/14/15 — Memory mark, parallel / large `work_mem`). "
+        f"**cb16** is `round(1000 / geomean(hot))` over C8∪H8 (16 of 43); "
+        f"**score** is the same over all 43. "
+        f"Stock Darwin cliffs stay in sets tagged `(stock Darwin)`, not this board. "
         f"**avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors "
         f"(average preferred over package energy for this board).\n\n"
         f"**Suite**\n\n"
@@ -671,7 +712,7 @@ def ensure_marked_section(text: str, begin: str, end: str, after: str) -> str:
 
 
 def migrate_legacy_markers(text: str) -> str:
-    """Drop retired standalone sections once watts lives inside the main block."""
+    """Drop retired standalone sections; rename transient m8 → h8 markers."""
     for begin, end in (
         (JOULES_BEGIN, JOULES_END),
         (WATTS_BEGIN, WATTS_END),
@@ -685,6 +726,18 @@ def migrate_legacy_markers(text: str) -> str:
                 count=1,
                 flags=re.S,
             )
+    # Transient Memory-8 marker rename → Hot-8 (canonical h8).
+    if LEGACY_M8_BEGIN in text and H8_BEGIN not in text:
+        text = text.replace(LEGACY_M8_BEGIN, H8_BEGIN).replace(LEGACY_M8_END, H8_END)
+    elif LEGACY_M8_BEGIN in text and LEGACY_M8_END in text:
+        text = re.sub(
+            re.escape(LEGACY_M8_BEGIN) + r".*?" + re.escape(LEGACY_M8_END),
+            "",
+            text,
+            count=1,
+            flags=re.S,
+        )
+
     return text
 
 
@@ -727,10 +780,34 @@ def main() -> None:
     )
     text = replace_marked_block(text, DETAIL_BEGIN, DETAIL_END, detail_markdown(hot))
 
+    intro = (
+        "Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. "
+        "Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell "
+        "is `work_mem=1GB` (parallel=8/jit=off). "
+        "**CPU 8** (c8: Q1/2/3/4/7/8/20/25) is the warm fast-band latency / executor mark; "
+        "**Hot 4** / **Hot 8** (h4: Q19/33/34/35; h8 adds Q6/13/14/15) are the warm "
+        "Memory-mark numbers (parallel / large-`work_mem`; same query IDs as farm "
+        "`cb_h4`/`cb_h8`; also the out-of-box Mac collation cliffs under stock Darwin — "
+        "[collation]({{ '/platform/collation/' | relative_url }})). "
+        "**Cold 6** (c6: Q1/2/3/4/7/8) is the drop-cache NVMe sequential-read study set. "
+        "**CB16** is `1000 / geomean(hot)` over C8∪H8 (16 of 43); full-suite "
+        "**score** uses all 43. Package power uses the same 1-second collectors as "
+        "SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking "
+        "power metric. Methodology notes: "
+        "[ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md)."
+    )
+    text = re.sub(
+        r"Per-query \*\*hot\*\* times.*?(?=\n\nRegenerate:)",
+        intro,
+        text,
+        count=1,
+        flags=re.S,
+    )
+
     regen = (
         "Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR=\"$PWD/.matplotlib-cache\" "
         ".venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` "
-        "(faces hot + avg watts; cb-h8 platform scatters)."
+        "(faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite)."
     )
     text = re.sub(r"Regenerate:.*", regen, text, count=1)
 

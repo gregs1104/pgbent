@@ -8,22 +8,22 @@ nav_order: 3
 
 # ClickBench Leaders: Performance vs. Power
 
-Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell is `work_mem=1GB` (parallel=8/jit=off). Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15. That octet is **doubly useful**: a **PG CPU mark** for queries that need **high parallel query and large `work_mem`** once locale is honest, and still the **out-of-box Mac cliffs** under stock Darwin `en_US.UTF-8` — if the platform sorts badly, these queries show it ([collation]({{ '/platform/collation/' | relative_url }})). Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric (not package energy). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
+Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell is `work_mem=1GB` (parallel=8/jit=off). **CPU 8** (c8: Q1/2/3/4/7/8/20/25) is the warm fast-band latency / executor mark; **Hot 4** / **Hot 8** (h4: Q19/33/34/35; h8 adds Q6/13/14/15) are the warm Memory-mark numbers (parallel / large-`work_mem`; same query IDs as farm `cb_h4`/`cb_h8`; also the out-of-box Mac collation cliffs under stock Darwin — [collation]({{ '/platform/collation/' | relative_url }})). **Cold 6** (c6: Q1/2/3/4/7/8) is the drop-cache NVMe sequential-read study set. **CB16** is `1000 / geomean(hot)` over C8∪H8 (16 of 43); full-suite **score** uses all 43. Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric. Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
-Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 platform scatters).
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; Hot-8 platform scatters; C8/H8/CB16 suite).
 
 <!-- clickbench-leaderboard:begin -->
 
-Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 35). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35; plus Q6/13/14/15 — parallel/`work_mem` CPU mark; stock Darwin cliffs stay in set tagged `(stock Darwin)`, not this board). **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
+Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 35). **Hot** is `min(try2, try3)` seconds (lower better). **c8** / **h4** / **h8** sum subset hot seconds (CPU 8 = Q1/2/3/4/7/8/20/25; Hot 4 = Q19/33/34/35; Hot 8 adds Q6/13/14/15 — Memory mark, parallel / large `work_mem`). **cb16** is `round(1000 / geomean(hot))` over C8∪H8 (16 of 43); **score** is the same over all 43. Stock Darwin cliffs stay in sets tagged `(stock Darwin)`, not this board. **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
 
 **Suite**
 
-| server | cpu | set | hot_geomean | cb_h4 | cb_h8 | score | avg_pkg | max_pkg |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| twilight | i5-13600K | 156 | 7.1 | 286.7 | 349.0 | 142 | 91.4 | 147.8 |
-| siren | R5 9600X | 122 | 6.0 | 271.7 | 326.1 | 168 | 79.1 | 88.2 |
-| court | NVIDIA P4242 | 35 | 6.7 | 257.8 | 322.4 | 149 | 58 | 86.1 |
-| abbey | M4 Max | 35 | 5.3 | 136.7 | 161.2 | 189 | 27.1 | 42.4 |
+| server | cpu | set | c8 | h4 | h8 | cb16 | score | avg_pkg | max_pkg |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| twilight | i5-13600K | 156 | 21.0 | 286.7 | 349.0 | 108 | 142 | 91.4 | 147.8 |
+| siren | R5 9600X | 122 | 15.9 | 271.7 | 326.1 | 131 | 168 | 79.1 | 88.2 |
+| court | NVIDIA P4242 | 35 | 19.8 | 257.8 | 322.4 | 114 | 149 | 58 | 86.1 |
+| abbey | M4 Max | 35 | 17.3 | 136.7 | 161.2 | 190 | 189 | 27.1 | 42.4 |
 
 ![ClickBench score vs average package power]({{ '/images/clickbench-leaderboard-watts.png' | relative_url }})
 
@@ -39,9 +39,9 @@ Speed vs average package power for the published face pins. **Score** is `1000 /
 
 ---
 
-## Hard-query platform scatters
+## Hot-query platform scatters
 
-Hot time vs average package watts on twilight / siren / court / abbey. Y is inverted so **faster is up**; left is cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15 (parallel/`work_mem` CPU mark; Abbey here is the builtin `C.UTF-8` pin).
+Hot time vs average package watts on twilight / siren / court / abbey. Y is inverted so **faster is up**; left is cooler. **Hot 4** (cb-h4) is Q19/33/34/35; **Hot 8** (cb-h8) adds Q6/13/14/15 — Memory mark (parallel / large-`work_mem`); Abbey here is the builtin `C.UTF-8` pin.
 
 On the queries that take a while on every system (Q19/Q33/Q34/Q35), the M4 Max often leads at much lower package power.
 
@@ -120,6 +120,40 @@ Per-query hot times in seconds (`min(try2, try3)`, lower better).
 
 <!-- clickbench-leaderboard-detail:end -->
 
+## Face subsets
 
+Cherry-picked faces: **CPU 8** (warm fast-band), **Hot 4** / **Hot 8** (warm
+Memory mark; farm `cb_h4`/`cb_h8`), and **Cold 6** (drop-cache NVMe study).
+**CB16** is `1000 / geomean(hot)` over C8∪H8. Methodology notes:
+[ClickBench faces plan]({{ '/plans/clickbench/' | relative_url }}).
+
+### CPU 8 (warm)
+
+| q | Shape | Why it’s in |
+| --- | --- | --- |
+| 1 | `COUNT(*)` full scan | baseline executor throughput |
+| 2 | `COUNT` + filter | predicate + scan |
+| 3 | `SUM` / `COUNT` / `AVG` | multi-agg arithmetic |
+| 4 | `AVG(UserID)` | tightest fast-band spread among AMD-led faces |
+| 7 | `MIN` / `MAX(EventDate)` | aggregate extrema |
+| 8 | small `GROUP BY` | hashagg that still fits in cache |
+| 20 | `UserID = const` | point-lookup / filter quality |
+| 25 | `ORDER BY … LIMIT 10` | top-N without the mem-shaped `GROUP BY URL` path |
+
+### Hot 4 / Hot 8 (warm)
+
+| subset | Queries | Role |
+| --- | --- | --- |
+| Hot 4 | 19, 33, 34, 35 | long phases everywhere (≥~40s); farm `cb_h4` |
+| Hot 8 | + 6, 13, 14, 15 | Memory mark (parallel / large `work_mem`); farm `cb_h8` |
+
+### Cold 6 (drop-cache NVMe study)
+
+| q | Shape | Why it’s in |
+| --- | --- | --- |
+| 1–4, 7, 8 | full / near-full scans | cheap agg in RAM; cold start drives parallel sequential reads |
+
+Subset of CPU 8 without Q20/Q25. Protocol: cache drop + `CLICKBENCH_WARMUPS=0`;
+sweep parallel workers while watching owned disk MB/s.
 
 

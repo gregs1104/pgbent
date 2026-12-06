@@ -3,7 +3,7 @@
 #
 # Expects an existing clickbench DB (wl/clickbench + clickbench-load first)
 # and params already carrying BENCHBIN / TESTDB / CLICKBENCH_DIR.
-# Uses ./benchwarmer 1 (like wl/multis) so every cb-N lands in the current
+# Uses ./benchwarmer 1 (like wl/select-range faces) so every cb-N lands in the current
 # set — no per-query ./runset / Slack notify / webreport.
 #
 # Opens a new testset with the canonical faces info string (see
@@ -14,9 +14,12 @@
 # Usage:
 #   wl/clickbench            # install/fetch (once)
 #   SCRIPT=clickbench-load ./runset
-#   wl/clickbench-faces      # default: cb-h4 Q19/33/34/35
-#   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # cb-h8
+#   wl/clickbench-faces      # default: Hot 4 Q19/33/34/35
+#   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # Hot 8
+#   QUERIES="1 2 3 4 7 8 20 25" wl/clickbench-faces      # CPU 8
+#   QUERIES="1 2 3 4 6 7 8 13 14 15 19 20 25 33 34 35" wl/clickbench-faces  # CB16
 #   wl/clickbench-faces all  # Q1..Q43 (also QUERIES=all) — board cell
+#   wl/clickbench-cold6      # Cold 6 with per-query drop-cache (use that runner)
 #
 # Each query is its own tests row (cb-N). util/clickbench does one untimed
 # warmup then CLICKBENCH_TRIES timed runs (default 3).
@@ -33,15 +36,17 @@ fi
 CLICKBENCH_DIR="${CLICKBENCH_DIR:-$HOME/sources/clickbench}" \
   "$BENCHBIN" scripts
 
-# Default: cb-h4 faces. Override with QUERIES="…" (1-based numbers) or "all".
+# Default: Hot 4 faces. Override with QUERIES="…" (1-based numbers) or "all".
 # Positional "all" is the same as QUERIES=all.
 if [ "${1:-}" = "all" ]; then
   QUERIES=all
 fi
 QUERIES="${QUERIES:-19 33 34 35}"
+# Normalize whitespace for exact-match scope detection.
+QUERIES="$(echo "$QUERIES" | xargs)"
 case "$QUERIES" in
   all|ALL)
-    QUERIES="$(seq 1 43)"
+    QUERIES="$(seq 1 43 | xargs)"
     FACE_SCOPE=all
     ;;
   "6 13 14 15 19 33 34 35")
@@ -49,6 +54,15 @@ case "$QUERIES" in
     ;;
   "19 33 34 35")
     FACE_SCOPE=h4
+    ;;
+  "1 2 3 4 7 8 20 25")
+    FACE_SCOPE=c8
+    ;;
+  "1 2 3 4 7 8")
+    FACE_SCOPE=c6
+    ;;
+  "1 2 3 4 6 7 8 13 14 15 19 20 25 33 34 35")
+    FACE_SCOPE=cb16
     ;;
   *)
     # Custom list — still a faces cell; label as h4-style unless 43 wide.
