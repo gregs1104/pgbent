@@ -32,6 +32,32 @@ Streamlit explorer: `explorer/submission-explore.py` (`st.connection` example).
 - `tests.script` holds pgbench script names (`select`, …) or workload names (`osm2pgsql%`).
 - Many scripts expect GNU coreutils (`nproc`) and optionally gnuplot. Feature-detect where needed (`webreport`, `rates_webreport`).
 
+## Farm git sync (hard rule)
+
+DUT checkouts keep **local edits in tracked `config` / `params`** (`SUDODATA=1`
+for package power, `SOCKETS`, ports, archive host, workload pins). That is
+intentional: `git diff` shows the farm delta, and stash/pull forces
+reconciliation when upstream `config` changes. **Do not** hide those knobs in
+`config.local` to “survive” a pull — `config.local` is for secrets only (e.g.
+Slack webhook).
+
+Agents have burned farm days by `git checkout -- config`, copying only `params`
+back, or running after a wipe left stock `SUDODATA=0`.
+
+**Required workflow on any remote pgbent checkout:**
+
+1. `git stash push -u -m 'farm-sync'` (include dirty `config` / `params`; stash
+   **all** local changes if unsure).
+2. `git pull --ff-only`.
+3. `git stash pop` (or `stash apply` then drop when clean).
+4. **Stop if stash pop conflicts or `config` / `params` are not restored
+   exactly** to the pre-pull farm values. Resolve the conflict; do not run
+   benchmarks on stock upstream `config`.
+5. Spot-check: `git diff config` still shows the farm delta (e.g. `SUDODATA=1`).
+
+Never `git checkout -- config`. Never “fix forward” with a fresh repo `config`
+and hand-copy a few lines. The stash round-trip **is** the workflow.
+
 ## Where to look first
 
 | Task | Start here |

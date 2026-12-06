@@ -242,6 +242,10 @@ Rules for running studies in parallel:
 ```
 - [ ] In ~postgres/pgbent: `git stash && git pull && git stash apply`
       The server's checkout will not have `conf/<N>` until this pull. `config` and `params` are dirty on every host, so stash first and apply after.
+      **Stop if stash apply conflicts or `config` is not restored** — farm knobs
+      (`SUDODATA=1`, ports, …) live in tracked `config` on purpose (`git diff`
+      visibility). Do not `checkout -- config`, do not hide them in `config.local`,
+      do not run on stock upstream `config`. See `AGENTS.md` § Farm git sync.
       **Ship `wl/` and `tests/` via the public repo, then pull.** Copying a
       script onto the box is the exception (court set 8: checkout at
       `8fc7fec` with dirty OSM `params`, `component-faces` not on origin
@@ -255,7 +259,7 @@ Rules for running studies in parallel:
       in `test_metrics_data` (seen on court until corrected). Darwin ignores this.
 - [ ] Install sudo helpers in /usr/local/bin with NOPASSWD rules (see each script header):
       util/pgbent_tune (governor=performance, readahead 4096, fstrim)
-      util/pgbent_powermon (power sampling; set SUDODATA=1 in config)
+      util/pgbent_powermon (power sampling; set SUDODATA=1 in tracked config on the DUT)
       util/pgbent_perf (perf record/report for OSMRELPROF=1 relation profiling)
       util/pgbent_blktrace (bounded blktrace + btt latency sample; osm-rel-prof and
       BLKTRACE=1 benchwarmer runs such as wl/arm-miss-isolation; apt install blktrace)
@@ -1239,8 +1243,10 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
    Keep Study 3 packing / `maintenance_work_mem` fixed while doing this.
 8. **Ship via git, then farm pull.** Commit `util/` + `wl/` + parser +
    `benchwarmer` bits on `main`; on the box
-   `git stash && git pull && git stash apply` (resolve `config`/`params`
-   toward the host). Do not leave scp’d one-off copies as the source of truth.
+   `git stash && git pull && git stash apply`. Resolve `config`/`params`
+   conflicts toward the host; **halt if `config` is not restored** (see
+   `AGENTS.md` § Farm git sync). Do not leave scp’d one-off copies as the
+   source of truth.
 9. **Validate.** Confirm `tests.artifacts` keys per phase. Wipe aborted debug
    cells with `./cleanup_singlevalue <test>` (delete `timing` first if the FK
    blocks). Court discarded ClickBench tests **329**/**330**; combined-run
