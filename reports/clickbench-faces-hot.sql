@@ -3,6 +3,7 @@
 -- Prefer work_mem=16GB + parallel=8/jit=off; allow other work_mem faces
 -- (e.g. siren 1GB) when that is the only pin on a host.
 
+-- Face ranking: reports/clickbench_face_sets.sql (keep in sync).
 WITH face_sets AS (
   SELECT
     ts.server,
@@ -12,10 +13,20 @@ WITH face_sets AS (
       PARTITION BY ts.server
       ORDER BY
         CASE
-          WHEN ts.info LIKE '%work_mem=16GB%' AND ts.info LIKE '%parallel=8/jit=off%' THEN 0
-          WHEN ts.info LIKE '%work_mem=16GB%' THEN 1
-          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 2
-          ELSE 3
+          WHEN ts.info LIKE '%stock Darwin%' THEN 90
+          WHEN ts.info LIKE '%collation=libc/%' THEN 90
+          WHEN ts.info LIKE '%en_US.UTF-8%'
+            AND ts.info NOT LIKE '%collation=builtin%' THEN 90
+          WHEN ts.info LIKE '%collation=builtin%'
+            AND ts.info LIKE '%work_mem=16GB%'
+            AND ts.info LIKE '%parallel=8/jit=off%' THEN 0
+          WHEN ts.info LIKE '%collation=builtin%'
+            AND ts.info LIKE '%work_mem=16GB%' THEN 1
+          WHEN ts.info LIKE '%work_mem=16GB%'
+            AND ts.info LIKE '%parallel=8/jit=off%' THEN 2
+          WHEN ts.info LIKE '%work_mem=16GB%' THEN 3
+          WHEN ts.info LIKE '%parallel=8/jit=off%' THEN 4
+          ELSE 5
         END,
         ts.set DESC
     ) AS rn

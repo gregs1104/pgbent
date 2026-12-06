@@ -145,10 +145,10 @@ CREATE INDEX … ON hits ((searchphrase COLLATE c_utf8));
 
 ## Farm practice
 
-- **Published ClickBench faces** through the first board inherit cluster default locale (often `en_US.UTF-8`) — that is the Darwin cliff. Newer Mac cells should use a **fast pin** (builtin `C.UTF-8`) and label it in `testset.info`.
+- **CPU leaderboard** faces use a **fast pin** (builtin `C.UTF-8`) and `testset.info` from `util/clickbench-set-info` (`collation=builtin/…`). Board SQL (`reports/clickbench_face_sets.sql`) prefers those cells.
+- **Stock Darwin cliffs** stay in the results DB for platform validation — tag `info` with `collation=libc/en_US.UTF-8 (stock Darwin)` so they are **ranked out** of the CPU board but still queryable via `reports/clickbench-faces-stock-darwin.sql` (Abbey set **26** is the reference cliff cell). Do not delete them when publishing the pinned Mac face.
 - Prefer **builtin `C.UTF-8`** when the workload needs UTF8 text and you want Mac↔Linux comparability without linguistic order.
 - Use **`C`** only when you explicitly want byte order and do not care about Unicode ctype.
-- Keep **stock locale** faces when the story is “as shipped on this OS.”
 - OSM: most wall time is load/index/Relations geometry, not text DISTINCT — still pin new GIS DBs if you want indexes on `name` / tags to avoid Darwin ICU tax later.
 
 ## Captured on every run
@@ -183,3 +183,5 @@ initdb -D "$PGDATA" --encoding=UTF8 --locale-provider=builtin --locale=C.UTF-8
 ```
 
 Cluster default then flows into plain `createdb` without extra flags.
+
+On **macOS Homebrew**, the silent libc `en_US.UTF-8` default is a **packager** choice, not something to lobby into core PG. Recommended upstream follow-on (after the brew LaunchAgent I/O-class work): change the formula’s init so new clusters get builtin `C.UTF-8`. See [macOS LaunchAgent I/O class]({{ '/platform/darwin/' | relative_url }}) § Recommended follow-on.

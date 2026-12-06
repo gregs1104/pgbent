@@ -75,6 +75,8 @@ Analysis questions and report ideas to add to the results-database toolkit. Many
 
 Example analyses pgbent should eventually make easy—the “answer these questions from one results DB” tier.
 
+- [ ] **Agent-runnable reviewer suite** — checkout → platform prep (Linux tune / Darwin I/O class / collation pin) → fixed faces (**SELECT**, **OSM**, **select-64**, **ClickBench**, **collate-bench**) → results DB comparable to published reference cells. [Platform guides]({{ '/platform/' | relative_url }}) are the human/agent runbook for that path; architecture splits (Mac vs AMD vs Intel) should show through once locale and I/O class are honest.
+  - Existing: `wl/*`, `util/clickbench`, `util/collate-bench`, leaderboards, farm scripts; not yet one “loose an agent for a few days” driver with pass/fail vs reference
 - [ ] **Commit rate vs resources** — map TPS / commits per second to WAL volume, checkpoint rate, dirty memory, disk write MB/s, and CPU
   - Existing: `reports/metric-summary.sql` (`commit_ms` from TPS); `write_internals` WAL/checkpoint columns; OSM tuning studies
 - [ ] **Logical-to-physical read ratio at scale** — how `blks_hit` vs `blks_read` (and disk reads) shift as database size and client count change

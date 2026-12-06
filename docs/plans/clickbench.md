@@ -16,7 +16,7 @@ hard-query platform scatters on
 ## Done (initial pass)
 
 - Three-server face board (Intel / Spark / M4 Max) with suite score vs avg watts
-- **cb-h4** (Q19/33/34/35) then **cb-h8** adds (Q6/13/14/15) narrative + inverted-Y scatters
+- **cb-h4** (Q19/33/34/35) then **cb-h8** adds (Q6/13/14/15) — parallel/`work_mem` PG CPU mark *and* out-of-box Mac sort cliffs (platform validation) + inverted-Y scatters
 - Hot-by-query table as the closing appendix
 
 ## Next
@@ -37,4 +37,8 @@ hard-query platform scatters on
 - Board cells: `wl/clickbench-faces all` auto-`newset`s via `util/clickbench-set-info`
   (`ClickBench faces — all 43 hot, work_mem=…, parallel=…/jit=…, collation=…`).
   Reports match `info LIKE 'ClickBench faces — all 43 hot%'`. `SKIP_NEWSET=1` to append.
+- **Stock vs pinned Mac:** keep libc/`en_US` faces tagged `(stock Darwin)` for
+  platform validation (`reports/clickbench-faces-stock-darwin.sql`); CPU board
+  ranking (`reports/clickbench_face_sets.sql`) prefers `collation=builtin` and
+  skips stock cells. Abbey **33** = pinned CPU; Abbey **26** = stock cliffs.
 - Power metric for this board: **average package watts**, not package energy

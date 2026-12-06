@@ -10,6 +10,14 @@ nav_order: 3
 
 Related (text CPU, not I/O class): ClickBench Mac cliffs on `DISTINCT` / sort are largely **collation** — see [Database collation pins]({{ '/platform/collation/' | relative_url }}).
 
+### Recommended follow-on: brew default locale (not core PG)
+
+Stock Homebrew clusters inherit libc **`en_US.UTF-8`**. Almost nobody needs linguistic ordering for ordinary SQL; the ~1% who do already know to set ICU / a language locale. Everyone else pays Darwin text-sort tax on `DISTINCT` / `ORDER BY` / text btree (ClickBench Q6/Q13/Q14/Q15-class cliffs).
+
+**This is not a core PostgreSQL default fight.** Upstream `initdb` already offers PG17+ builtin **`C.UTF-8`**. The wrong silent default is what **Darwin packagers** choose when the formula initializes `PGDATA` — today Homebrew. After the LaunchAgent **I/O class** work lands (credibility + a packaging win), the follow-up ask is: change the **brew `postgresql@N` recipe** so new clusters default to builtin `C.UTF-8` (or another fast UTF-8 pin), and leave linguistic locales as an explicit opt-in.
+
+That sell should not be scary: encoding stays **UTF8**; you are swapping **libc/OS linguistic UTF-8 collation** for PostgreSQL’s **builtin UTF-8** (`C.UTF-8` / `pg_c_utf8`) — same Unicode-capable storage and ctype story, code-point order instead of language rules. Apps that need `en_US` / ICU still set that on purpose. Operator workaround until brew moves: pin at `createdb` / `util/clickbench` locale env — [collation pins]({{ '/platform/collation/' | relative_url }}).
+
 ## Homebrew `brew services` I/O class
 
 Homebrew’s `brew services` installs a LaunchAgent (`sh.brew.postgresql@N`) that starts Postgres under launchd. On Apple Silicon that agent runs with a **QoS clamp of `THREAD_QOS_UTILITY`**, which drops the process to **I/O throttle tier 1 (STANDARD)** instead of tier 0 (IMPORTANT). Disk reads look like background work relative to the desktop.

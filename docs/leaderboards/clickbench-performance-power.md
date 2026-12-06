@@ -8,13 +8,13 @@ nav_order: 3
 
 # ClickBench Leaders: Performance vs. Power
 
-Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell is `work_mem=1GB` (parallel=8/jit=off). Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; PG CPU comparison pin, same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs). Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric (not package energy). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
+Per-query **hot** times (`min(try2, try3)`, seconds) across the farm faces. Published Intel/Spark/Mac pins use `work_mem=16GB`; siren’s first AMD cell is `work_mem=1GB` (parallel=8/jit=off). Full-suite **score** is `round(1000 / geomean(hot))` over all 43 queries. **cb-h4** / **cb-h8** sum hard-part hot seconds — **cb-h4** is Q19/Q33/Q34/Q35 (everywhere ≥~40s; same “add the hard phases” idea as OSM `score_kips`, inverted); **cb-h8** adds Q6/Q13/Q14/Q15. That octet is **doubly useful**: a **PG CPU mark** for queries that need **high parallel query and large `work_mem`** once locale is honest, and still the **out-of-box Mac cliffs** under stock Darwin `en_US.UTF-8` — if the platform sorts badly, these queries show it ([collation]({{ '/platform/collation/' | relative_url }})). Package power uses the same 1-second collectors as SELECT/OSM (`PkgWatt` / Darwin / Spark); **average watts** is the ranking power metric (not package energy). Methodology notes: [ClickBench README](https://github.com/ClickHouse/ClickBench/blob/main/README.md).
 
 Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/clickbench-leaderboard.py --from-db` (faces hot + avg watts; cb-h8 platform scatters).
 
 <!-- clickbench-leaderboard:begin -->
 
-Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 26). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35 everywhere ≥~40s; plus Q6/13/14/15 for Mac-only 100s+ cliffs). **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
+Face hot times on **twilight** / **siren** / **court** / **abbey** (**twilight** set 156 · **siren** set 122 · **court** set 35 · **abbey** set 26). **Hot** is `min(try2, try3)` seconds (lower better). **score** is `round(1000 / geomean(hot))` over all 43; **cb-h4** / **cb-h8** sum hard-part hot seconds (Q19/33/34/35; plus Q6/13/14/15 — parallel/`work_mem` CPU mark *and* stock-locale Mac cliffs). **avg_pkg** / **max_pkg** are package watts from the owned 1-second collectors (average preferred over package energy for this board).
 
 **Suite**
 
@@ -41,7 +41,7 @@ Speed vs average package power for the published face pins. **Score** is `1000 /
 
 ## Hard-query platform scatters
 
-Hot time vs average package watts on twilight / siren / court / abbey. Y is inverted so **faster is up**; left is cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15.
+Hot time vs average package watts on twilight / siren / court / abbey. Y is inverted so **faster is up**; left is cooler. **cb-h4** is Q19/33/34/35; **cb-h8** adds Q6/13/14/15 (CPU mark + locale/platform validation).
 
 On the queries that take a while on every system (Q19/Q33/Q34/Q35), the M4 Max can lead at much lower power (Q19/Q33), while others are low power but not competitive (Q34/Q35).
 

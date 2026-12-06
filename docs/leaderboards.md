@@ -96,7 +96,7 @@ Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bi
 
 ## ClickBench
 
-ClickBench 43-query face hot times on court / twilight / siren / abbey (16GB pins on Intel/Spark/Mac; siren’s first AMD cell is 1GB). **cb-h4** is the PG CPU comparison time (sum of hard-part hot seconds on Q19/Q33/Q34/Q35, everywhere ≥~40s; lower better); **cb-h8** adds Q6/Q13/Q14/Q15 (Mac-only 100s+ cliffs); full-suite **score** is `1000 / geomean(hot)` over all 43.
+ClickBench 43-query face hot times on court / twilight / siren / abbey (16GB pins on Intel/Spark/Mac; siren’s first AMD cell is 1GB). **cb-h4** sums hard-part hot seconds on Q19/Q33/Q34/Q35 (everywhere ≥~40s; lower better); **cb-h8** adds Q6/Q13/Q14/Q15 — PG CPU mark for parallel/`work_mem`-heavy queries, and still the out-of-box Mac collation cliffs (platform validation: bad sort shows up here); full-suite **score** is `1000 / geomean(hot)` over all 43.
 
 Detail: [ClickBench Leaders: Performance vs. Power]({{ '/leaderboards/clickbench-performance-power/' | relative_url }}).
 
