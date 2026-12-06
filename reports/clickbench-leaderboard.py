@@ -124,16 +124,42 @@ H8_SCATTER_LABEL_OVERRIDES_BY_Q: dict[int, dict[str, LabelOffset]] = {
         "i5-13600K": LabelOffset(0, 24, ha="center", va="bottom"),
         "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
     },
-    # Q34/Q35: open lane left of NVIDIA; Intel above (not left into NVIDIA).
+    # Q34/Q35: Mac alone upper-left; Intel/AMD stacked on the right — keep
+    # Intel above its dot and AMD right so the two x86 labels do not collide.
     34: {
         "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
         "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
-        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
-        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
+        "i5-13600K": LabelOffset(0, 22, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(16, -10, ha="left", va="top"),
     },
     35: {
         "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
         "NVIDIA P4242": LabelOffset(-18, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 22, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(16, -10, ha="left", va="top"),
+    },
+    # Q6/13/14/15: Mac upper-left winner; Linux cluster lower-right.
+    6: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-16, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
+    },
+    13: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-16, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
+    },
+    14: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-16, 0, ha="right", va="center"),
+        "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
+        "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
+    },
+    15: {
+        "M4 Max": LabelOffset(0, 14, ha="center", va="bottom"),
+        "NVIDIA P4242": LabelOffset(-16, 0, ha="right", va="center"),
         "i5-13600K": LabelOffset(0, 18, ha="center", va="bottom"),
         "R5 9600X": LabelOffset(14, 0, ha="left", va="center"),
     },
@@ -510,10 +536,10 @@ def h8_scatter_markdown(queries: list[int]) -> str:
         "## Hard-query platform scatters\n",
         "Hot time vs average package watts on twilight / siren / court / abbey. "
         "Y is inverted so **faster is up**; left is cooler. **cb-h4** is "
-        "Q19/33/34/35; **cb-h8** adds Q6/13/14/15.\n",
+        "Q19/33/34/35; **cb-h8** adds Q6/13/14/15 (parallel/`work_mem` CPU mark; "
+        "Abbey here is the builtin `C.UTF-8` pin).\n",
         "On the queries that take a while on every system (Q19/Q33/Q34/Q35), "
-        "the M4 Max can lead at much lower power (Q19/Q33), while others are "
-        "low power but not competitive (Q34/Q35).\n",
+        "the M4 Max often leads at much lower package power.\n",
     ]
     for q in h4:
         parts.append(
@@ -521,9 +547,11 @@ def h8_scatter_markdown(queries: list[int]) -> str:
             f"({{{{ '/images/{H8_SCATTER_IMAGE_TMPL.format(q=q)}' | relative_url }}}})\n"
         )
     parts.append(
-        "There are several queries though where the M4 Max results are so "
-        "drastically slower than the Linux based platforms, that difference "
-        "is not explained at all by normal power use trade-offs.\n"
+        "With locale pinned, Q6/Q13/Q14/Q15 no longer show Darwin sort cliffs — "
+        "architecture splits (Mac vs AMD vs Intel) show through at similar "
+        "hot times and very different watts. Stock `en_US.UTF-8` Mac cliffs "
+        "remain in the results DB tagged `(stock Darwin)` for platform "
+        "validation ([collation]({{ '/platform/collation/' | relative_url }})).\n"
     )
     for q in h8_only:
         parts.append(
