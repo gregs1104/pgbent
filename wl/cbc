@@ -34,6 +34,8 @@
 #   RUNTIME     default 120 seconds per ladder cell
 #   COOLDOWN    default 1 second between steps
 #   SKIPINIT    default 1
+#   CBC_DB      optional — run in this database (created if missing) instead of
+#               config's TESTDB, e.g. to keep CBC off a big pgbench dataset
 #   SKIP_NEWSET default 0 — set 1 to append to the current set
 #   SKIP_NOTIFY default 0 — set 1 to skip util/notify-done
 
@@ -63,6 +65,7 @@ write_params() {
     echo "SCALE=$SIZEGB"
     echo "SCRIPT=$script"
     echo "SKIPINIT=$SKIPINIT"
+    [ -n "${CBC_DB:-}" ] && echo "TESTDB=$CBC_DB"
     if [ "$mode" = "once" ]; then
       echo 'RUNTIME=""'
       echo "TOTTRANS=1"
@@ -108,12 +111,24 @@ ladder() {
   done
 }
 
+# Create the CBC database if requested and missing (config is sourced in a
+# subshell so its SETCLIENTS/RUNTIME defaults do not override ours).
+if [ -n "${CBC_DB:-}" ]; then
+  (
+    . ./config
+    PSQL="psql -X -h $TESTHOST -U $TESTUSER -p $TESTPORT"
+    if ! $PSQL -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$CBC_DB'" | grep -q 1; then
+      $PSQL -d postgres -c "CREATE DATABASE \"$CBC_DB\""
+    fi
+  ) || { echo "wl/cbc: could not prepare database $CBC_DB" >&2; exit 1; }
+fi
+
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
   ./newset "Complete Block Check ${SIZEGB}GB — clients ${SETCLIENTS}"
 fi
 
 echo "=== CBC ${SIZEGB}GB ==="
-echo "SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT"
+echo "SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT${CBC_DB:+ CBC_DB=$CBC_DB}"
 
 # Build the table. Each of these depends on the one before it.
 step cbc/cbc-t00-ctas   once 1 || fail_pipeline cbc-t00-ctas
