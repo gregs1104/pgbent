@@ -22,11 +22,13 @@
 # a power cycle restores the firmware default until this runs again.
 #
 # "pgbent_tune info" only reports the current disk and CPU configuration (CPU
-# governor, block device read-ahead, drive identity from smartctl -i with serial
-# numbers removed, NVMe PCIe link and interrupt coalescing, and the physical to
-# logical volume mapping) and changes nothing.  benchwarmer appends it to each
-# test's pg_settings.txt.  Any other argument is an error, so a typo can never
-# tune a host.
+# governor, block device read-ahead, NVMe PCIe link, volume mapping, then
+# optional smartctl -i / nvme coalescing) and changes nothing.  Sysfs and lsblk
+# need no root, so `util/pgbent_tune info` from a checkout works unprivileged;
+# the privileged tail probes whether it can query a block device and, if not,
+# prints one note and stops before smartctl.  benchwarmer still calls the
+# installed sudo copy so pg_settings.txt gets the full report.  Any other
+# argument is an error, so a typo can never tune a host.
 #
 # benchwarmer only calls "info" when the installed copy carries this marker,
 # because an older installed copy ignores arguments and would tune (including
@@ -77,15 +79,6 @@ pgbent_info() {
     echo "Software RAID:"
     sed 's/^/  /' /proc/mdstat
   fi
-  if command -v smartctl >/dev/null 2>&1 ; then
-    for d in $(lsblk -dn -e7 -o NAME,TYPE 2>/dev/null | awk '$2=="disk" {print $1}') ; do
-      echo
-      echo "smartctl -i /dev/$d (serial numbers removed):"
-      smartctl -i "/dev/$d" 2>&1 \
-        | grep -viE '^(smartctl |copyright)|serial number|wwn|ieee|identifier|local time|^$' \
-        | sed 's/^/  /'
-    done
-  fi
   nv=0
   for c in /sys/class/nvme/nvme* ; do
     [ -e "$c" ] || continue
@@ -102,10 +95,51 @@ pgbent_info() {
       echo "    PCIe link: $(cat "$p/current_link_speed") x$(cat "$p/current_link_width")" \
            "(max $(cat "$p/max_link_speed") x$(cat "$p/max_link_width"))"
     fi
-    if command -v nvme >/dev/null 2>&1 ; then
-      echo "    interrupt coalescing:" \
-           "$(nvme get-feature "/dev/$n" -f 8 2>/dev/null | tail -1 | sed 's/.*Current value://')"
-    fi
+  done
+
+  # Privileged tail: smartctl (and nvme coalescing) need permission to query
+  # block devices. Probe one disk; if that fails, stop — the useful unprivileged
+  # report is already printed.
+  disks=
+  for d in $(lsblk -dn -e7 -o PATH,TYPE 2>/dev/null | awk '$2=="disk" {print $1}') ; do
+    case "$d" in
+      /dev/*) ;;
+      *) d="/dev/$d" ;;
+    esac
+    disks="$disks $d"
+  done
+  disks=${disks# }
+  if [ -z "$disks" ] ; then
+    return 0
+  fi
+  probe=${disks%% *}
+  if ! command -v smartctl >/dev/null 2>&1 ; then
+    echo
+    echo "smartctl not installed; skipping drive identity and NVMe coalescing"
+    return 0
+  fi
+  if ! smartctl -i "$probe" >/dev/null 2>&1 ; then
+    echo
+    echo "No permission to query $probe (need root for smartctl / nvme get-feature)."
+    echo "Re-run as root or via sudo pgbent_tune info for drive identity and coalescing."
+    return 0
+  fi
+  if command -v nvme >/dev/null 2>&1 ; then
+    echo
+    echo "NVMe interrupt coalescing:"
+    for c in /sys/class/nvme/nvme* ; do
+      [ -e "$c" ] || continue
+      n=$(basename "$c")
+      coal=$(nvme get-feature "/dev/$n" -f 8 2>/dev/null | tail -1 | sed 's/.*Current value://')
+      echo "  $n: ${coal:-unknown}"
+    done
+  fi
+  for d in $disks ; do
+    echo
+    echo "smartctl -i $d:"
+    smartctl -i "$d" 2>&1 \
+      | grep -viE '^(smartctl |copyright)|serial number|wwn|ieee|identifier|local time|^$' \
+      | sed 's/^/  /'
   done
 }
 
