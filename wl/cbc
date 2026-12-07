@@ -43,6 +43,10 @@
 #   SKIP_NEWSET default 0 — set 1 to append to the current set
 #   SKIP_NOTIFY default 0 — set 1 to skip util/notify-done
 #   SKIP_TUNE   default 0 — set 1 to skip the util/pgbent_tune first step
+#   SET_NOTE    optional — text appended to the set description, e.g. the tuning
+#               values in effect ("ra 2048KB, governor performance, trim").
+#               Tuning settings are not captured in the database; the set name
+#               is where a run records them.
 #
 # First step on Linux: sudo /usr/local/bin/pgbent_tune (CPU governor, readahead,
 # NVMe interrupt coalescing, and fstrim). The trim is required for repeatable
@@ -162,7 +166,7 @@ fi
 ) || { echo "wl/cbc: could not prepare database" >&2; exit 1; }
 
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
-  ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS}, indexed clients ${SETCLIENTS} — ${TUNE_NOTE}"
+  ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS}, indexed clients ${SETCLIENTS} — ${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
 fi
 
 echo "=== CBC ${SIZEGB}GB ==="
