@@ -34,17 +34,18 @@ Hold durability and size fixed for a slice; cut one face at **medium spacing**; 
 
 | Face | Axis | How recorded | Status |
 |------|------|--------------|--------|
-| Reference | full CBC pipeline @ ~4× RAM | set name + `test_settings` | twilight 163 untuned / 164 tuned; court CBC 400 in flight |
-| Batch / operation size | Linux `read_ahead_kb` | `tests.multi` = KB; set name for OS tune note | court sweep queued after reference |
-| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` | `test_settings` | after read-ahead; interactive pause on the prepared `cbc` table |
-| Clients | mostly 1 on t02/t03 | `tests.clients` | t06 is the only stage where the client ladder matters |
+| Reference | full CBC pipeline @ ~4× RAM | set name + `test_settings` | twilight 163 untuned / 164 tuned; court CBC 400 done |
+| Batch / operation size | Linux `read_ahead_kb` on **`selectr` (`t03`)** | `tests.multi` = KB; set name for OS tune note | court sweep in flight |
+| Bitmap heap (opportunistic) | same `t02` SQL **after** index/CLUSTER | same `multi`; plan is bitmap index + heap scan | collected cheaply with the read-ahead sweep; **not a calibrated mark** — regression coverage only ([cbc.md]({{ '/workloads/cbc/' | relative_url }}) § stages) |
+| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` on `selectr` | `test_settings` | after read-ahead; interactive pause on the prepared `cbc` table |
+| Clients | mostly 1 on scan stages | `tests.clients` | t06 is the only stage where the client ladder matters |
 
 Rare OS settings (governor, trim, coalescing) stay in the **set name** — not worth DB capture. `pgbent_tune info` lands the live disk/CPU snapshot in `pg_settings.txt` via `benchwarmer`.
 
 ## Method notes
 
 - **Size margin:** 2× RAM already evades caching for these scans; 3–4× is usual overkill at the top of the range. Do not restart a run to hit an exact GB target.
-- **Priming:** after CLUSTER (or any rewrite with data checksums on), the first scan may set hint bits and write; keep that cell out of the comparison grid.
+- **Priming:** after CLUSTER (or any rewrite with data checksums on), the first heap-touching scan may set hint bits and write; keep that cell out of the comparison grid. Prefer priming with `selectr`, not post-index `t02` (bitmap path).
 - **Stopping a face:** the medium grid is mapped and the hotspot plateaus under denser spacing, or the edge expansion confirms the boundary. No absolute GB/s target.
 
 ## Related code / docs

@@ -43,13 +43,15 @@ CBC is also a tour of which parts of PostgreSQL use parallel workers. Regular qu
 | --- | --- | --- | --- |
 | `CREATE TABLE AS` | Query that writes a table | Single process. One backend generates every row and writes the table. | That one process's CPU, so the drive sees write bursts as the OS flushes, not a steady stream. |
 | `VACUUM (FREEZE)` | Utility | Not parallel here. Parallel vacuum workers help with index cleanup, and there is no index yet. | Reads the whole table, rewrites every page, and WAL-logs them. Deep drive queue, low CPU. |
-| `max()`, no index (`t02`) | Query | Parallel sequential scan, up to `max_parallel_workers_per_gather` workers. | Workers and the read path. The highest sustained read rate in CBC. |
-| Range select (`t03`) | Query | Same parallel scan, over the first part of the heap. | Same as `t02`. |
+| `max()`, no index (`t02`) | Query | Parallel **sequential** scan, up to `max_parallel_workers_per_gather` workers. | Workers and the read path. The highest sustained read rate in CBC — **only while there is no usable index**. |
+| Range select (`t03` / `selectr`) | Query | Parallel scan over the first part of the heap. | Same class of cold sequential read as pre-index `t02`; the face used for read-ahead / seq-scan grids. |
 | `CREATE INDEX` | Utility with its own parallel build | Workers scan and sort, up to `max_parallel_maintenance_workers`. | CPU in the sort workers. Only the leader writes the final index. |
 | `CLUSTER` | Utility | Single process. There is no parallel implementation. | One process reading the old table and writing a new copy. |
-| `max()`, indexed (`t06`) | Query | Cheap lookup; clients scale until the CPU is full. | CPU on cached pages, so the useful result is queries per second, not disk MB/s. |
+| `max()` after index (`t02` re-run, or `t06`) | Query | **Bitmap index + bitmap heap scan** on `by_name` for the same `t02` SQL; `t06` is the cheap indexed lookup face. | Not a seq-scan mark. Re-running `t02` after `CREATE INDEX` / `CLUSTER` is a different measurement (see below). |
 
-Two practical consequences. Adding workers moves the `t02`, `t03` and `CREATE INDEX` results, and leaves the single-process stages alone; a worker sweep is only informative for those three. And when the I/O method is `worker`, reads are issued by the I/O worker processes on behalf of the backend, so a per-process view shows the parallel workers with almost no disk read while the I/O workers carry the traffic. The system-level `iostat` trace is the right place to read throughput.
+Two practical consequences. Adding workers moves the pre-index `t02`, `t03` and `CREATE INDEX` results, and leaves the single-process stages alone; a worker sweep is only informative for those three. And when the I/O method is `worker`, reads are issued by the I/O worker processes on behalf of the backend, so a per-process view shows the parallel workers with almost no disk read while the I/O workers carry the traffic. The system-level `iostat` trace is the right place to read throughput.
+
+**Do not confuse post-index `t02` with the seq-scan mark.** The `t02` script is always `SELECT max(sourceline) … WHERE name='shared_buffers'`. Before `by_name` exists that is a sequential heap scan. After `CREATE INDEX` / `CLUSTER`, the planner switches to a bitmap index scan plus bitmap heap scan — near-zero sustained disk in the Court read-ahead sweep, and no read-ahead story. Re-running `t02` on the finished CBC table is still cheap and useful as **opportunistic regression coverage of bitmap scans** (a slowdown bug there would likely show up), but it is **not calibrated** as a mark and has not yet caught a real problem. Seq-scan / storage-throughput work uses **`t03` (`selectr`)** and the **pre-index** `t02` from the reference pipeline. `t06` remains the intentional indexed-lookup / client-ladder face.
 
 ### First measurements: twilight, PG19
 
