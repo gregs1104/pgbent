@@ -18,6 +18,7 @@ CREATE OR REPLACE VIEW write_internals AS
   script,
   clients,
   scale,
+  tests.multi AS multi,
   CASE WHEN jsonb_exists(artifacts, 'node_count')
     THEN (artifacts->'node_count')::numeric ELSE 0 END AS nodes,
   round(dbsize / 1024 / 1024 / 1024,1) AS db_gb,
@@ -103,6 +104,31 @@ CREATE OR REPLACE VIEW write_internals AS
   (SELECT test_settings.setting::integer / 60 FROM test_settings WHERE
     test_settings.server=tests.server AND test_settings.test=tests.test AND
     test_settings.name='checkpoint_timeout') AS timeout,
+  -- Durability / I/O / parallelism tunables carried through to submission.
+  (SELECT test_settings.setting FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='full_page_writes') AS fpw,
+  (SELECT test_settings.setting FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='synchronous_commit') AS sync_commit,
+  (SELECT test_settings.numeric_value FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='max_parallel_workers') AS p_workers,
+  (SELECT test_settings.numeric_value FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='effective_io_concurrency') AS eic,
+  (SELECT test_settings.setting FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='io_method') AS io_method,
+  (SELECT test_settings.numeric_value FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='io_workers') AS io_workers,
+  (SELECT round(test_settings.numeric_value / 1024 / 1024) FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='work_mem') AS work_mem_mb,
+  (SELECT test_settings.setting FROM test_settings WHERE
+    test_settings.server=tests.server AND test_settings.test=tests.test AND
+    test_settings.name='jit') AS jit,
   CASE WHEN
     (test_bgwriter.checkpoints_timed + test_bgwriter.checkpoints_req) > 0
     THEN round(100::numeric * test_bgwriter.checkpoints_timed/(test_bgwriter.checkpoints_timed + test_bgwriter.checkpoints_req))

@@ -10,6 +10,10 @@
 -- (NULL before SUDODATA=1). It is shown, not required, because the published
 -- CBC validation predates package power.
 --
+-- wal_level / fsync are the durability profile (fast vs durable), and
+-- w_p_g / p_m_w are max_parallel_workers_per_gather / _maintenance_workers.
+-- All come from test_settings, so every row says what it was run with.
+--
 --   psql -d results -f reports/cbc-best.sql
 
 CREATE TEMP VIEW cbc_best AS
@@ -51,10 +55,28 @@ power AS (
     AND d.metric = 'PkgWatt'
   GROUP BY t.server, t.test
 ),
+cfg AS (
+  SELECT
+    t.server, t.test,
+    max(CASE WHEN s.name = 'wal_level' THEN s.setting END) AS wal_level,
+    max(CASE WHEN s.name = 'fsync' THEN s.setting END) AS fsync,
+    max(CASE WHEN s.name = 'max_parallel_workers_per_gather' THEN s.setting END) AS w_p_g,
+    max(CASE WHEN s.name = 'max_parallel_maintenance_workers' THEN s.setting END) AS p_m_w
+  FROM tests t
+  JOIN test_settings s
+    ON s.server = t.server
+   AND s.test = t.test
+  WHERE t.script LIKE 'cbc%'
+    AND s.name IN ('wal_level', 'fsync',
+                   'max_parallel_workers_per_gather',
+                   'max_parallel_maintenance_workers')
+  GROUP BY t.server, t.test
+),
 ranked AS (
   SELECT
     p.*,
     pw.peak_watts,
+    c.wal_level, c.fsync, c.w_p_g, c.p_m_w,
     row_number() OVER (
       PARTITION BY p.server, p.scale, p.script
       ORDER BY p.max_total_mbps DESC, p.set DESC, p.test DESC
@@ -67,6 +89,9 @@ ranked AS (
   LEFT JOIN power pw
     ON pw.server = p.server
    AND pw.test = p.test
+  LEFT JOIN cfg c
+    ON c.server = p.server
+   AND c.test = p.test
 )
 SELECT * FROM ranked;
 
@@ -76,7 +101,8 @@ SELECT
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
-  round(peak_watts)     AS peak_watts
+  round(peak_watts)     AS peak_watts,
+  wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
 WHERE by_total = 1
 ORDER BY max_total_mbps DESC, server, set, script, scale;
@@ -87,7 +113,8 @@ SELECT
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
-  round(peak_watts)     AS peak_watts
+  round(peak_watts)     AS peak_watts,
+  wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
 WHERE by_write = 1
 ORDER BY max_write_mbps DESC NULLS LAST, server, set, script, scale;
