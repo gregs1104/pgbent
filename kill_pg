@@ -2,10 +2,30 @@
 
 # Given a process ID, find the process group ID and
 # then kill the entire process group.
+#
+# SIGTERM goes first, then SIGKILL for anything still there after a few
+# seconds.  The order matters for collectors that run through sudo (the
+# pgbent_powermon power collector):  with "Defaults use_pty" in sudoers,
+# sudo puts the command in its own session, outside this process group.
+# sudo relays SIGTERM to that command, but it cannot relay SIGKILL, so a
+# SIGKILL-only kill leaves the root script looping forever with PPID 1.
 
 import os
 import signal
 import sys
+import time
+
+TERM_WAIT_SECONDS = 3.0
+
+def group_alive(pgid):
+   try:
+      os.killpg(pgid, 0)
+   except ProcessLookupError:
+      return False
+   except PermissionError:
+      # A member of the group we may not signal (a root child) still exists.
+      return True
+   return True
 
 def kill_pg(pid):
    pgid = os.getpgid(pid)
@@ -13,8 +33,22 @@ def kill_pg(pid):
    if not pgid:
       sys.stderr.write(
           "ERROR unable to find process group ID from PID: %d\n" % pid)
-   else:
-      os.killpg(pgid, signal.SIGKILL)
+      return
+
+   try:
+      os.killpg(pgid, signal.SIGTERM)
+   except ProcessLookupError:
+      return
+
+   deadline = time.time() + TERM_WAIT_SECONDS
+   while time.time() < deadline and group_alive(pgid):
+      time.sleep(0.1)
+
+   if group_alive(pgid):
+      try:
+         os.killpg(pgid, signal.SIGKILL)
+      except ProcessLookupError:
+         pass
 
 def usage():
    sys.stderr.write("Pass a process ID as the first argument\n")
