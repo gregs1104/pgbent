@@ -38,6 +38,15 @@
 #               config's TESTDB, e.g. to keep CBC off a big pgbench dataset
 #   SKIP_NEWSET default 0 — set 1 to append to the current set
 #   SKIP_NOTIFY default 0 — set 1 to skip util/notify-done
+#   SKIP_TUNE   default 0 — set 1 to skip the util/pgbent_tune first step
+#
+# First step on Linux: sudo /usr/local/bin/pgbent_tune (CPU governor, readahead,
+# NVMe interrupt coalescing, and fstrim). The trim is required for repeatable
+# write results: without it the drive's state from earlier runs shows up in the
+# CTAS / CLUSTER / index build rates. If pgbent_tune is not installed or fails,
+# the run stops. Set SKIP_TUNE=1 only to measure an untuned host on purpose; the
+# set description then says "untuned". On Darwin there is no pgbent_tune and the
+# step is skipped.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -111,6 +120,27 @@ ladder() {
   done
 }
 
+# First step: tune the OS and TRIM the drives (see header). Runs before anything
+# touches the database, so the first write sees the trimmed drive.
+TUNE_NOTE="untuned"
+if [ "${SKIP_TUNE:-0}" = "1" ]; then
+  echo "$(ts) SKIP_TUNE=1: not running pgbent_tune (results are untuned)"
+elif [ "$(uname -s)" = "Darwin" ]; then
+  echo "$(ts) Darwin: no pgbent_tune, skipping tune/trim step"
+elif [ ! -x /usr/local/bin/pgbent_tune ]; then
+  echo "wl/cbc: /usr/local/bin/pgbent_tune is not installed; the trim is required" >&2
+  echo "        for repeatable writes (see util/pgbent_tune). SKIP_TUNE=1 to run untuned." >&2
+  exit 1
+else
+  echo "$(ts) pgbent_tune start (includes fstrim; can take a while on big drives)"
+  if ! sudo -n /usr/local/bin/pgbent_tune; then
+    echo "wl/cbc: pgbent_tune failed; not starting on an untrimmed drive" >&2
+    exit 1
+  fi
+  echo "$(ts) pgbent_tune done"
+  TUNE_NOTE="pgbent_tune"
+fi
+
 # Prepare the database. config is sourced in a subshell so its SETCLIENTS/RUNTIME
 # defaults do not override ours. CBC_DB is created if missing; either way the
 # extensions benchwarmer's collectors expect in every pgbent run are installed.
@@ -127,7 +157,7 @@ ladder() {
 ) || { echo "wl/cbc: could not prepare database" >&2; exit 1; }
 
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
-  ./newset "Complete Block Check ${SIZEGB}GB — clients ${SETCLIENTS}"
+  ./newset "Complete Block Check ${SIZEGB}GB — clients ${SETCLIENTS} — ${TUNE_NOTE}"
 fi
 
 echo "=== CBC ${SIZEGB}GB ==="
