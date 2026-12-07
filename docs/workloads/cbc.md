@@ -31,9 +31,46 @@ Hosted PostgreSQL services give you no way to clear the operating system or data
 | Range select (`t03-selectr`) | Scans only the first part of the heap, which was evicted long ago. It is a cold sequential read, and the highest read-rate step. |
 | `CREATE INDEX` | Another full pass over a table larger than RAM, then a sort and write for the index. |
 | `CLUSTER` | Writes a new heap and index under new file nodes, so anything cached from before is dead. The reread of the old table is another cold pass. |
-| `max()` by `name`, indexed | Runs last against a cold, much smaller access pattern on the final layout. By now it is a quick index lookup. |
+| `max()` by `name`, indexed | Runs last against the final layout. After `CLUSTER` the matching rows are one contiguous range, so it is a quick index lookup that reads that range from disk once; repeats are served from cache. |
 
 That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below is where the measured result belongs; the table there predates the current scripts and is being re-collected. VACUUM and CLUSTER are included deliberately as heavy block I/O paths that PostgreSQL has tuned for high performance. The VACUUM step runs with `FREEZE`, so on a freshly loaded table it benchmarks that specific kind of work (reading the whole heap and rewriting every page to freeze it and set the visibility map). It is not the general dead-row cleanup case, which is the one that gains from parallel vacuum workers; that belongs in a separate test.
+
+## What each stage exercises
+
+CBC is also a tour of which parts of PostgreSQL use parallel workers. Regular queries go through the planner and executor, which can spread a scan across workers. Utility commands (`VACUUM`, `CLUSTER`, `CREATE INDEX`) do not use that machinery, so each one is parallel only if it was given its own parallel implementation. That makes the stages respond very differently to worker settings:
+
+| Stage | Kind | Parallel behavior | What limits it |
+| --- | --- | --- | --- |
+| `CREATE TABLE AS` | Query that writes a table | Single process. One backend generates every row and writes the table. | That one process's CPU, so the drive sees write bursts as the OS flushes, not a steady stream. |
+| `VACUUM (FREEZE)` | Utility | Not parallel here. Parallel vacuum workers help with index cleanup, and there is no index yet. | Reads the whole table, rewrites every page, and WAL-logs them. Deep drive queue, low CPU. |
+| `max()`, no index (`t02`) | Query | Parallel sequential scan, up to `max_parallel_workers_per_gather` workers. | Workers and the read path. The highest sustained read rate in CBC. |
+| Range select (`t03`) | Query | Same parallel scan, over the first part of the heap. | Same as `t02`. |
+| `CREATE INDEX` | Utility with its own parallel build | Workers scan and sort, up to `max_parallel_maintenance_workers`. | CPU in the sort workers. Only the leader writes the final index. |
+| `CLUSTER` | Utility | Single process. There is no parallel implementation. | One process reading the old table and writing a new copy. |
+| `max()`, indexed (`t06`) | Query | Cheap lookup; clients scale until the CPU is full. | CPU on cached pages, so the useful result is queries per second, not disk MB/s. |
+
+Two practical consequences. Adding workers moves the `t02`, `t03` and `CREATE INDEX` results, and leaves the single-process stages alone; a worker sweep is only informative for those three. And when the I/O method is `worker`, reads are issued by the I/O worker processes on behalf of the backend, so a per-process view shows the parallel workers with almost no disk read while the I/O workers carry the traffic. The system-level `iostat` trace is the right place to read throughput.
+
+### First measurements: twilight, PG19
+
+The first run of the current scripts, on twilight (Core i5-13600K, Fury G5, PG19.0, `wal_level=minimal`, `fsync=off`, 8 workers per gather and for maintenance, `io_method=worker`), at a size of 256 that produced a 317 GB database (326 GB with the index). It was run before the tune and trim step existed, so it is the untuned baseline. Total time was about 1 hour 50 minutes.
+
+| Stage | Time | Data moved | Peak read or write |
+| --- | --- | --- | --- |
+| `CREATE TABLE AS` | 657 s | 315 GB written | 7.2 GB/s write |
+| `VACUUM (FREEZE)` | 571 s | 317 GB read, 635 GB written | 4.8 GB/s write |
+| `max()`, no index, 1 client | 46.5 s per query | 949 GB read over 3 queries | 9.0 GB/s read (7.0 GB/s average) |
+| `CREATE INDEX` | 299 s | 310 GB read, 97 GB written | 8.8 GB/s read plus write |
+| `CLUSTER` | 950 s | 376 GB read, 421 GB written | 6.1 GB/s write |
+| `max()`, indexed, 1 client | 3.7 s per query | cached after the first second | |
+
+What these show:
+
+* **The index works as designed.** The same query takes 46.5 s with a sequential scan and 3.7 s after the index and `CLUSTER`, about 12.6 times faster. With more clients the indexed query becomes CPU-bound (99% busy at 32 clients), so its useful measure is transactions per second.
+* **Peak seconds are not stage rates.** `CREATE TABLE AS` peaked at 7.2 GB/s but averaged 0.48 GB/s over its 657 s, because one process generating about 1.1 billion rows is the limit and the writes arrive in bursts. The reports show the best second on the busiest device; read it next to the stage's time and data moved.
+* **`VACUUM (FREEZE)` writes about twice the table.** Even at `wal_level=minimal` it logged 341 GB of WAL (full-page images of every page) on top of rewriting the 317 GB heap.
+* **Single-process stages look single-process.** `CREATE TABLE AS` and `CLUSTER` average 6–8% CPU busy on 20 threads, about one to two threads. `VACUUM` has a deep drive queue (`aqu-sz` about 27) with low CPU. The unindexed select peaks at 61% of the drive's rated read speed with the CPU 77% busy.
+* **The unindexed selects do not scale with clients.** This first run swept clients for `t02` and `t03` too. At this size a single query takes longer than the 120 s `RUNTIME`, so each cell was mostly one query per client, slower per query as clients were added. Concurrent scans of one large table share reads and compete for the same worker pool, so the sweep is not a useful scaling curve. The driver now runs `t02` and `t03` at 1 client and sweeps clients only for the indexed `t06`.
 
 ## Example collector output
 
@@ -123,11 +160,11 @@ A pgbench CBC workload driver at `wl/cbc` is available to make it easier to run 
 
 ```bash
 ./wl/cbc 384                                   # size in GB; new set, default client ladder
-SETCLIENTS="10 16 20 24" ./wl/cbc 384          # client ladder for the select steps
+SETCLIENTS="10 16 20 24" ./wl/cbc 384          # client ladder for the indexed select (t06)
 SKIP_NEWSET=1 ./wl/cbc 384                     # append to the current set
 ```
 
-The driver keeps the step order exactly as above, and follows the same conventions as the other farm workloads: it starts a new set (`SKIP_NEWSET=1` appends), writes fresh `params` for every step, and posts one `util/notify-done` message when the whole series finishes (`SKIP_NOTIFY=1` suppresses it). If `CREATE TABLE AS`, `VACUUM`, `CREATE INDEX` or `CLUSTER` fails, the later steps are skipped, since they need that table. A failed select-ladder cell is counted and the series continues. `SETCLIENTS` (default `1 2 4 8 16 32`) and `RUNTIME` (default 120 seconds) apply to the three select ladders; set the clients to the host's real scheduling points instead of powers of two where that matters, such as 10/16/20/24 on a 20-core system.
+The driver keeps the step order exactly as above, and follows the same conventions as the other farm workloads: it starts a new set (`SKIP_NEWSET=1` appends), writes fresh `params` for every step, and posts one `util/notify-done` message when the whole series finishes (`SKIP_NOTIFY=1` suppresses it). If `CREATE TABLE AS`, `VACUUM`, `CREATE INDEX` or `CLUSTER` fails, the later steps are skipped, since they need that table. A failed select cell is counted and the series continues. The unindexed selects (`t02`, `t03`) run at `SCANCLIENTS` (default 1): extra clients do not scale on a sequential scan of one large table, so only one is useful. The client count matters for the indexed select `t06`, which simulates a tuned client workload reading from a table optimized for that read. `SETCLIENTS` (default `1 2 4 8 16 32`) sets that ladder; use the host's real scheduling points instead of powers of two where that matters, such as 10/16/20/24 on a 20-core system. `RUNTIME` (default 120 seconds) applies to every timed cell.
 
 `wl/cbc` runs with `SKIPINIT=1`. Without it, `benchwarmer` runs a `vacuum` and `checkpoint` after every step, which does VACUUM work before the `t01` step and re-warms or flushes the cache. That undoes the designed order, and the `psql` driver has no such cleanup either. Older CBC history (for example twilight set 92) was collected with `SKIPINIT=0`, and `SKIPINIT=0 ./wl/cbc` reproduces it.
 
