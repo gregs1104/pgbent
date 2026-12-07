@@ -20,6 +20,100 @@
 # lower select-scatter-64 TPS.  The timer's minimum nonzero value is 100us, so off is the
 # only useful setting.  See docs/studies/arm-random-read-vs-x86.  Not saved to the drive;
 # a power cycle restores the firmware default until this runs again.
+#
+# "pgbent_tune info" only reports the current disk and CPU configuration (CPU
+# governor, block device read-ahead, drive identity from smartctl -i with serial
+# numbers removed, NVMe PCIe link and interrupt coalescing, and the physical to
+# logical volume mapping) and changes nothing.  benchwarmer appends it to each
+# test's pg_settings.txt.  Any other argument is an error, so a typo can never
+# tune a host.
+#
+# benchwarmer only calls "info" when the installed copy carries this marker,
+# because an older installed copy ignores arguments and would tune (including
+# fstrim) after every test:
+#
+# pgbent_tune-supports: info
+
+pgbent_info() {
+  echo "pgbent_tune info $(date -Is)"
+  echo
+  echo "CPU governor:"
+  cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor 2>/dev/null \
+    | sort | uniq -c | sed 's/^ *\([0-9]*\) \(.*\)/  \2 (\1 cpus)/'
+  echo
+  echo "Block device read-ahead (KB):"
+  for q in /sys/block/*/queue/read_ahead_kb ; do
+    [ -r "$q" ] || continue
+    d=${q#/sys/block/}
+    d=${d%%/*}
+    case "$d" in loop*|ram*|zram*) continue ;; esac
+    echo "  $d: $(cat "$q")"
+  done
+  echo
+  echo "Block devices and volume mapping:"
+  lsblk -e7 -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT 2>/dev/null | sed 's/^/  /'
+  if command -v pvs >/dev/null 2>&1 ; then
+    out=$(pvs 2>/dev/null)
+    if [ -n "$out" ] ; then
+      echo
+      echo "LVM physical volumes:"
+      echo "$out" | sed 's/^/  /'
+      echo "LVM volume groups:"
+      vgs 2>/dev/null | sed 's/^/  /'
+      echo "LVM logical volumes:"
+      lvs -o +devices 2>/dev/null | sed 's/^/  /'
+    fi
+  fi
+  if command -v dmsetup >/dev/null 2>&1 ; then
+    out=$(dmsetup ls --tree 2>/dev/null)
+    if [ -n "$out" ] && ! echo "$out" | grep -q "No devices found" ; then
+      echo
+      echo "Device mapper tree:"
+      echo "$out" | sed 's/^/  /'
+    fi
+  fi
+  if [ -r /proc/mdstat ] && grep -q '^md' /proc/mdstat ; then
+    echo
+    echo "Software RAID:"
+    sed 's/^/  /' /proc/mdstat
+  fi
+  if command -v smartctl >/dev/null 2>&1 ; then
+    for d in $(lsblk -dn -e7 -o NAME,TYPE 2>/dev/null | awk '$2=="disk" {print $1}') ; do
+      echo
+      echo "smartctl -i /dev/$d (serial numbers removed):"
+      smartctl -i "/dev/$d" 2>&1 \
+        | grep -viE '^(smartctl |copyright)|serial number|wwn|ieee|identifier|local time|^$' \
+        | sed 's/^/  /'
+    done
+  fi
+  nv=0
+  for c in /sys/class/nvme/nvme* ; do
+    [ -e "$c" ] || continue
+    if [ "$nv" -eq 0 ] ; then
+      echo
+      echo "NVMe controllers:"
+      nv=1
+    fi
+    n=$(basename "$c")
+    p=$(readlink -f "$c/device")
+    model=$(tr -s ' ' < "$c/model" 2>/dev/null | sed 's/ $//')
+    echo "  $n: $model"
+    if [ -r "$p/current_link_speed" ] ; then
+      echo "    PCIe link: $(cat "$p/current_link_speed") x$(cat "$p/current_link_width")" \
+           "(max $(cat "$p/max_link_speed") x$(cat "$p/max_link_width"))"
+    fi
+    if command -v nvme >/dev/null 2>&1 ; then
+      echo "    interrupt coalescing:" \
+           "$(nvme get-feature "/dev/$n" -f 8 2>/dev/null | tail -1 | sed 's/.*Current value://')"
+    fi
+  done
+}
+
+case "$1" in
+  info) pgbent_info ; exit 0 ;;
+  "")   ;;
+  *)    echo "usage: pgbent_tune [info]" >&2 ; exit 2 ;;
+esac
 
 /usr/bin/cpupower frequency-set --governor=performance
 /usr/bin/lsblk --nodeps -n -o NAME | xargs -I{} --max-args=1 /usr/sbin/blockdev --setra 4096 /dev/{}

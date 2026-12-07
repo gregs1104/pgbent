@@ -881,6 +881,28 @@ fi
 
 mount >> $SETTINGS
 
+# Linux disk and CPU configuration. pgbent_tune only reports with "info" when the
+# installed copy carries the marker; an older copy ignores arguments and would tune
+# (including fstrim) after every test, so never call it without the marker.
+if [ "$OS" = "Linux" ] ; then
+  echo >> $SETTINGS
+  echo "Disk and CPU configuration (pgbent_tune info):" >> $SETTINGS
+  if [ -x /usr/local/bin/pgbent_tune ] && grep -q '^# pgbent_tune-supports: .*info' /usr/local/bin/pgbent_tune ; then
+    sudo -n /usr/local/bin/pgbent_tune info >> $SETTINGS 2>/dev/null \
+      || echo "  (pgbent_tune info failed; check the sudoers rule)" >> $SETTINGS
+  else
+    echo "  (not available: install a current util/pgbent_tune)" >> $SETTINGS
+  fi
+  # Which filesystem holds the database, when the server is local to this host
+  DATADIR=`$TESTPSQL -Atc "show data_directory" 2>/dev/null`
+  if [ -n "$DATADIR" ] && [ -d "$DATADIR" ] ; then
+    echo >> $SETTINGS
+    echo "Data directory filesystem:" >> $SETTINGS
+    findmnt -T "$DATADIR" -o TARGET,SOURCE,FSTYPE,OPTIONS >> $SETTINGS 2>/dev/null
+    df -h "$DATADIR" >> $SETTINGS 2>/dev/null
+  fi
+fi
+
 # Remove temporary files, don't complain if the files are missing e.g.
 # because we skipped gnuplot'ing and generating these files
 rm -f pgbench_log.${P}*

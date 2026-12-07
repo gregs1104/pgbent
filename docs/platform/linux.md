@@ -18,6 +18,8 @@ pgbent’s Linux hosts re-apply a small set of OS settings after every boot via 
 | NVMe interrupt coalescing | `nvme set-feature -f 8 -V 0` when `nvme-cli` is present | OEM defaults can hold every low-queue-depth read for 100 µs — see [NVMe coalescing]({{ '/platform/nvme-coalescing/' | relative_url }}) |
 | TRIM | `fstrim -av` | Keep SSD free space honest between OSM cycles (can take a long time on multi-TB drives) |
 
+`sudo pgbent_tune info` reports the current state without changing anything: CPU governor, per-device read-ahead, `smartctl -i` drive identity (serial numbers removed), each NVMe drive's negotiated PCIe link speed and width and its interrupt-coalescing value, and the physical to logical volume mapping (`lsblk`, plus LVM, device mapper and software RAID when present). `benchwarmer` appends it to each test's `pg_settings.txt`, but only when the installed `/usr/local/bin/pgbent_tune` carries the `pgbent_tune-supports: info` marker, since an older installed copy ignores arguments and would tune instead. After updating the repo copy, install it again on each host the way the script header describes.
+
 Page-cache writeback (`vm.dirty_*`) is separate from this boot script — see [Linux pdflush / writeback]({{ '/platform/linux-pdflush/' | relative_url }}) and the measured [Linux dirty memory]({{ '/platform/linux-dirty-memory/' | relative_url }}) study.
 
 ## Read-ahead
