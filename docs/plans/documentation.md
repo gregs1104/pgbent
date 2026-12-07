@@ -57,18 +57,22 @@ Document how pgbent thinks about tests as a **five-dimensional space**, with **t
 
 **Founding idea (8.2 vs 8.3).** Map a workload grid, run each cell **3–5 times**, and graph means with **error bars**. The original axes were **scale × clients**. Anything you can capture to a text file and import can become an axis or a plotted metric later — power sampling normalized across hardware is the modern example (`pgbent_powermon` → `test_metrics_data`). GUCs and durability knobs are the same idea: discrete points on a face of the space, told apart in SQL (`test_settings`), not by inventing a new product.
 
-Dimensions:
+Dimensions (spoken form used in studies; schema columns in parentheses):
 
-1. **Client** — `tests.clients`
-2. **Scale** — `tests.scale`, `dbsize`
-3. **Workload script** — `tests.script` (SELECT, INSERT, OSM, …)
-4. **Read vs write blend** — script mix, `rate_limit`, workload phase
-5. **Locality** — cache warmth, working-set fit, connection path, OSM node cache, etc. (define explicitly when writing)
+1. **Size / scale** — `tests.scale`, `dbsize`
+2. **Clients** — `tests.clients`
+3. **Locality / caching** — working-set fit vs RAM, cache warmth, connection path, OSM node cache, …
+4. **Batch / operation size** — range length, MULTI / `-Dmultiplier`, read-ahead KB, I/O combine size, …
+5. **Durability** — `wal_level`, `fsync`, `synchronous_commit`, and related GUCs held in `test_settings`
 
-- [ ] **Parameter space and pivots** — test set as comparison slice; default 2D face (client × scale) in `webreport`; SQL `GROUP BY` as manual pivot around one axis; ranges/partitions across a dimension
-  - Existing: `docs/intro.md` (client × scale only); `limited_webreport`, `reports/compromise_params.sql`; implementation direction in [goals.md](goals.md) § Parameter-space explorer
+A **test set** holds configuration constant while one face of the space is explored. Every study maps only a chunk of the full space for the storage under test; the whole space is never exhaustively searched.
+
+**Exploration process (how grids are cut).** Slice a **2D face at medium spacing** (and often vary a third parameter slowly across faces). Review the grid for **hotspots**, then turn up detail only there. When the interesting cells sit on the **edge of the grid**, expand that edge in the review phase rather than densifying the whole face. That is the process that found the NVIDIA CPU peak and the select-pages / select-range peak; Court's select-range MULTI edge is the same feedback pattern. OS / GUC knobs that are swept rarely (governor, read-ahead, trim, coalescing) stay in the set name or in `tests.multi` when the value is a multiplier; they are not worth full database wiring.
+
+- [ ] **Parameter space and pivots** — test set as comparison slice; default 2D face (client × scale) in `webreport`; SQL `GROUP BY` as manual pivot around one axis; ranges/partitions across a dimension; medium-spacing → hotspot densify → edge expand
+  - Existing: `docs/intro.md` (client × scale only); `limited_webreport`, `reports/compromise_params.sql`; implementation direction in [goals.md](goals.md) § Parameter-space explorer; living example in [seq-scan-reads.md](seq-scan-reads.md)
   - Future home: section under Results internals or extension of intro/results (not `docs/benchmark-space.md` until warranted)
-  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes (power, WAL rates, …)
+  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes (power, WAL rates, …); verbal five dimensions above
 
 ### Basic log format
 
@@ -159,6 +163,17 @@ Operator-facing workflows once data is in the results DB.
   - Existing: `docs/reports.md` § cleanups; `latest_set`, `list_orderbyset` helpers mentioned in reports doc
 
 ---
+
+### Tuning studies (measured write-ups)
+
+Published studies live under `docs/model/` today. New measured work that is still in flight can sit as a plan until the page ships.
+
+- [ ] **Optimizing Seq Scan Reads — Linux** — map sequential-read peaks on Linux storage with the five-dimensional grid process above
+  - Scope: **x86 twilight** and **arm64 court** so far (DGX Spark); Darwin after Linux is understood
+  - Early probes: **select-pages** / select-range read at good speed, but index-lookup overhead dominates too much of the path for a pure seq-scan study
+  - Current face: CBC **`selectr` / `t02`–`t03`** (and related CBC scan stages) with medium-spacing cuts on batch size (read-ahead → `tests.multi`), then worker / I/O GUCs, densifying hotspots and expanding edges
+  - Existing: [seq-scan-reads.md](seq-scan-reads.md) (living study plan); `docs/workloads/cbc.md`; `reports/cbc-best.sql`; Court/twilight CBC sets
+  - Future home: `docs/model/`-style measured write-up (or a workloads sibling), not a leaderboard row
 
 ## Suggested doc structure (when writing)
 

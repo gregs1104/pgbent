@@ -21,6 +21,7 @@ Living roadmaps for in-progress work. Aimed at maintainers and coding agents; no
 | [results-snapshot.md](results-snapshot.md) | Export Streamlit studies to static docs snapshots (PG18, …) |
 | [pgbench-select.md](pgbench-select.md) | Phoronix-comparable SELECT cells + package power |
 | [clickbench.md](clickbench.md) | ClickBench faces; AMD cell + Darwin Q14 profile next |
+| [seq-scan-reads.md](seq-scan-reads.md) | Optimizing Seq Scan Reads — Linux (twilight x86, court arm64) |
 
 ## Plan types
 
@@ -28,6 +29,6 @@ Living roadmaps for in-progress work. Aimed at maintainers and coding agents; no
 |------|------|---------|
 | Documentation | [documentation.md](documentation.md) | Topics to write for the docs site when time allows |
 | Long-term goals | [goals.md](goals.md) | Directional ambitions; not active work by default |
-| Implementation | [plotting.md](plotting.md), [metview.md](metview.md), [results-snapshot.md](results-snapshot.md), [pgbench-select.md](pgbench-select.md), [clickbench.md](clickbench.md) | Code to build or migrate |
+| Implementation | [plotting.md](plotting.md), [metview.md](metview.md), [results-snapshot.md](results-snapshot.md), [pgbench-select.md](pgbench-select.md), [clickbench.md](clickbench.md), [seq-scan-reads.md](seq-scan-reads.md) | Code to build or migrate |
 
 Agent entry point: [AGENTS.md](../../AGENTS.md) at the repository root.

@@ -98,10 +98,11 @@ Plans live under `docs/plans/` in two categories:
 - [metview.md](docs/plans/metview.md) — per-run metrics grapher
 - [pgbench-select.md](docs/plans/pgbench-select.md) — Phoronix-comparable SELECT + package power
 - [clickbench.md](docs/plans/clickbench.md) — ClickBench faces; AMD cell + Darwin Q14 profile next
+- [seq-scan-reads.md](docs/plans/seq-scan-reads.md) — Optimizing Seq Scan Reads — Linux (twilight / court)
 
 **Documentation** — topics to write for getbent.io when time allows:
 
-- [documentation.md](docs/plans/documentation.md) — documentation backlog
+- [documentation.md](docs/plans/documentation.md) — documentation backlog (includes Seq Scan Reads study write-up)
 
 **Long-term goals** — directional ambitions; do not treat as active work unless asked:
 
