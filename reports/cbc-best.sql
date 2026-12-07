@@ -6,9 +6,9 @@
 -- peak is the best second on its busiest device, so idle disks and members of
 -- the same array never add together.
 --
--- peak_watts is the cell's peak PkgWatt where the power collector ran
--- (NULL before SUDODATA=1). It is shown, not required, because the published
--- CBC validation predates package power.
+-- peak_watts is the cell's peak PkgWatt and is required, as in the other
+-- best-cell reports: cells without package power (older runs, or runs where
+-- the collector did not capture data) are excluded.
 --
 -- wal_level / fsync are the durability profile (fast vs durable), and
 -- w_p_g / p_m_w are max_parallel_workers_per_gather / _maintenance_workers.
@@ -86,7 +86,7 @@ ranked AS (
       ORDER BY p.max_write_mbps DESC NULLS LAST, p.set DESC, p.test DESC
     ) AS by_write
   FROM per_test p
-  LEFT JOIN power pw
+  JOIN power pw
     ON pw.server = p.server
    AND pw.test = p.test
   LEFT JOIN cfg c
@@ -97,7 +97,7 @@ SELECT * FROM ranked;
 
 \echo 'Best total (read+write) per server / size / script'
 SELECT
-  server, set, script, scale, clients,
+  server, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
@@ -109,7 +109,7 @@ ORDER BY max_total_mbps DESC, server, set, script, scale;
 
 \echo 'Best write per server / size / script'
 SELECT
-  server, set, script, scale, clients,
+  server, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,

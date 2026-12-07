@@ -131,7 +131,7 @@ The driver keeps the step order exactly as above, and follows the same conventio
 
 `wl/cbc` runs with `SKIPINIT=1`. Without it, `benchwarmer` runs a `vacuum` and `checkpoint` after every step, which does VACUUM work before the `t01` step and re-warms or flushes the cache. That undoes the designed order, and the `psql` driver has no such cleanup either. Older CBC history (for example twilight set 92) was collected with `SKIPINIT=0`, and `SKIPINIT=0 ./wl/cbc` reproduces it.
 
-A sample report at `reports/cbc-best.sql` shows the best cell per server, size and script, listed by total throughput and then by write throughput. Each cell reports its peak read, write and total MB/s on its busiest disk, plus peak package watts where the power collector ran. On the Mac this is only `disk0` combined throughput, since `iostat` there doesn't separate reads from writes.
+A sample report at `reports/cbc-best.sql` shows the best cell per server, size and script, listed by total throughput and then by write throughput. Each cell reports its peak read, write and total MB/s on its busiest disk, plus peak package watts. Cells without package power data are excluded, which filters out older runs and ones that did not collect completely. On the Mac this is only `disk0` combined throughput, since `iostat` there doesn't separate reads from writes.
 
 The workload version of CBC also includes a second copy of the `cbc-t02-select-max` script labeled to distinguish the runs after the index exists. The test itself is identical; the script name is simply `cbc-t06-iselect-max` instead for identification and sorting.
 
