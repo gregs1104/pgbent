@@ -32,13 +32,47 @@ CBC replaces select-pages for this role: one workload that both validates storag
 
 Hold durability and size fixed for a slice; cut one face at **medium spacing**; densify **hotspots**; **expand the edge** when the interesting cell is at the end of the range.
 
-| Face | Axis | How recorded | Status |
-|------|------|--------------|--------|
-| Reference | full CBC pipeline @ ~4× RAM | set name + `test_settings` | twilight 163 untuned / 164 tuned; court CBC 400 done |
-| Batch / operation size | Linux `read_ahead_kb` on **`selectr` (`t03`)** | `tests.multi` = KB; set name for OS tune note | court sweep in flight |
+| Face                        | Axis                                                           | How recorded                                                    | Status                                                                                                                                                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reference                   | full CBC pipeline @ ~4× RAM                                    | set name + `test_settings`                                      | twilight 163 untuned / 164 tuned; court CBC 400 done                                                                                                                                                                                                        |
+| Batch / operation size | Linux `read_ahead_kb` on `selectr` (`t03`) | `tests.multi` = KB; set name for OS tune note | court sweep done; hotspot at 2048 KB |
 | Bitmap heap (opportunistic) | same `t02` SQL **after** index/CLUSTER | same `multi`; plan is bitmap index + heap scan | collected cheaply with the read-ahead sweep; **not a calibrated mark** — regression coverage only ([cbc.md]({{ '/workloads/cbc/' | relative_url }}) § stages) |
-| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` on `selectr` | `test_settings` | after read-ahead; interactive pause on the prepared `cbc` table |
+| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` on `selectr` | `test_settings`; `tests.multi` = `io_workers` on the Court grid | Court set 42 done: peak jumps 3→6 then plateaus ~11 GB/s; **sweet spot 8–16**. Possible OSM wait story: I/O worker capacity, not only disk. |
 | Clients | mostly 1 on scan stages | `tests.clients` | t06 is the only stage where the client ladder matters |
+
+### `io_workers` sizing
+
+Provisional map for `io_method=worker`. **omit** = do not emit (leave the stock default). Court/twilight-class **128 GB** boxes are **XL**.
+
+| Class  | PG18 `io_workers`   | PG19 `io_max_workers` | PG19 `io_min_workers` |
+| ------ | ------------------- | --------------------- | --------------------- |
+| nano   | omit (stock 3)      | 4                     | omit (stock 2)        |
+| tiny   | **omit**            | 4                     | omit                  |
+| small  | **4**               | **4**                 | omit                  |
+| medium | **8**               | omit (stock 8)        | **4**                 |
+| large  | **8**               | omit                  | **4**                 |
+| xl     | **8**               | omit                  | **4**                 |
+| xxl    | **max(16, cpus/2)** | **16+** (same rule)   | **half of that**      |
+
+On **nano/tiny**, PG18 leaves stock `io_workers=3`; PG19 only bumps **max to 4** and leaves min at stock. From **small** upward the map sets an explicit size — and **small stops at 4**, not the generic PG max of 8. Court CPU busy climbed hard as workers went 6→16; that is fine on XL, not something to gift every small box. Stock PG defaults are sensible generic advice without a machine-class input; tuning models can do a little better because they know nano…xxl. On XL/XXL hosts stock PG18 `3` was still the hidden throttle behind the old ~10 GB/s wall.
+
+**PG18 vs PG17:** this is a strong candidate for the missing piece that kept PG18 from cleanly outscoring PG17 in earlier tuning work — the AIO worker pool stayed at the tiny default while everything else was pushed. **PG19** splits the knob into `io_min_workers` / `io_max_workers`: where PG18 would set a value, that becomes the max (or is omitted when stock max is already that number); min is half the sized max when above the stock floor (medium–xl → min 4, omit max).
+
+**Timing:** this worker-face mapping is what the normal PG18 release workflow should have covered. It slipped because a bug hunt pulled focus off the usual tuning path; catching up now on Court/twilight.
+
+**Knobs are not independent.** A major move on one face can reset which other knobs matter. Parallel gather looked dead when swept in isolation earlier; it needed to be revisited **after** `io_workers` was off the stock floor — the I/O pool was the hidden prerequisite. Re-check previously “flat” faces when a real cliff moves. Same reason the grid order here is read-ahead → `io_workers` → magnet negatives (EIC, combine) → gather → `io_method`.
+
+**PG18 default 8:** the conservative XL pick from the Court chart (`io_workers=8`) lands on the same number PG18 already uses as the default max-workers class of setting. That is convenient, not proof the defaults were aimed at this seq-scan mark — but it means the sized XL value is not fighting a 2-vs-32 mismatch the way stock `io_workers=3` was.
+
+### Magnet knobs
+
+Some GUCs / OS settings are **magnet knobs**: the name and docs sound like the main I/O dial, so people rush there, while the setting only matters in a narrow subset of situations and is rarely the first thing that was wrong. `effective_io_concurrency` **(EIC)** is the textbook Postgres example — it looks like “how hard to hit the disk,” but on these CBC seq-scan faces the real cliff was `io_workers` (and OS read-ahead), not EIC. Map EIC anyway so the negative result is on record; do not densify it unless a face actually moves.
+
+Same pattern on Linux from day one: **I/O scheduler knobs** were magnets. That is part of why the [Dirty Memory]({{ '/platform/linux-dirty-memory/' | relative_url }}) write-up exists — to pull attention toward the knobs that actually move writeback behavior (`vm.dirty_*`), not the scheduler dial people reach for first.
+
+Court set 43 (`io_workers=10`, EIC 16–512): **default 16 wins**. Raising EIC cut avg GB/s (9.8 → ~6–7) and peak; classic magnet-knob outcome. Leave EIC at 16 for later faces.
+
+Court set 45 (`io_combine_limit` 16–128 at 8kB units, max raised to 1MB): **default 16 (128kB) wins**. Larger combine sizes cut peak/avg and collapsed aqu; another “sounds like throughput” dial that hurts this seq-scan face. Leave combine at stock for later faces.
 
 Rare OS settings (governor, trim, coalescing) stay in the **set name** — not worth DB capture. `pgbent_tune info` lands the live disk/CPU snapshot in `pg_settings.txt` via `benchwarmer`.
 
