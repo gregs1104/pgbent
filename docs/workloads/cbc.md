@@ -19,6 +19,22 @@ The design reviewed the fastest parts of all the earlier workloads and picked ou
 
 I've evaluated many benchmark ideas that stress storage before, usually using `pgbench` to generate the test database and workload. When I was working on loading the Open Street Map data, I noticed that `CREATE TABLE AS` is really fast now, fast enough to be a load generator if you have a wide table to work with. And there is a wide table in the system views: `pg_settings` has a lot of columns of all sorts of data types, a lot more variation than the trivial `pgbench` tables.
 
+## Why the order matters
+
+Hosted PostgreSQL services give you no way to clear the operating system or database cache between steps. CBC is built so you do not need one: the order of the statements is the cache defense. With the database at 2–4× RAM, each step either writes brand new files or reads data the previous step pushed out of memory, so nothing a step leaves behind helps the next one.
+
+| Step | What it does to the cache |
+| --- | --- |
+| `CREATE TABLE AS` | Writes fresh pages. There is nothing useful cached beforehand, and it leaves recently written data behind. |
+| `VACUUM (FREEZE)` | The new table has no visibility map yet, so it reads the whole table and rewrites it. The table is larger than RAM, so the earliest pages are already evicted. |
+| `CREATE INDEX` | Another full pass over a table larger than RAM, then a sort and write for the index. |
+| `max()` by `name` (initially a sequential scan) | Run twice in a row. The first run reads a heap larger than RAM; the second shows how much of it the first left in cache. |
+| Range select (`t04-selectr`) | Scans only the first part of the heap, which was evicted long ago. It is a cold sequential read, and the highest read-rate step. |
+| `CLUSTER` | Writes a new heap and index under new file nodes, so anything cached from before is dead. The reread of the old table is another cold pass. |
+| `max()` by `name` (indexed) | Runs last against a cold, much smaller access pattern on the final layout. By now it is a quick index lookup. |
+
+That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below shows the result: on well-cooled systems the stress steps reach 89–100% of the drive's rated speed, and only thermally limited hardware falls short. VACUUM and CLUSTER are included deliberately as parallel I/O paths that PostgreSQL has tuned for high performance.
+
 ## Example collector output
 
 Here's a lightly formatted example via the collector script. Hardware is AMD 7700X processor, 128GB RAM, SK41 2TB SSD; times are in milliseconds, sizes in bytes, disk rates in MB/s:
