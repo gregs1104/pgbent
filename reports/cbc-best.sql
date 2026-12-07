@@ -1,150 +1,93 @@
-WITH w AS
-  (SELECT
-     tests.server,tests.test,
-     scale,script,set,
-     metric,collected,
-     max(value) AS max_write_MBps
-   FROM test_metrics_data,tests
-   WHERE
-     tests.server=test_metrics_data.server AND
-     tests.test=test_metrics_data.test AND
-     script LIKE 'cbc%' AND
-     (metric='disk0_MB/s' OR metric LIKE '%wMB/s')
-   GROUP BY tests.server,tests.test,metric,scale,script,set,collected
-   ORDER BY tests.server,tests.test,metric,scale,script,set,collected
-  ),
-r AS
-  (SELECT
-     tests.server,tests.test,
-     scale,script,set,
-     metric,collected,
-     max(value) AS max_read_MBps
-   FROM test_metrics_data,tests
-   WHERE
-     tests.server=test_metrics_data.server AND
-     tests.test=test_metrics_data.test AND
-     script LIKE 'cbc%' AND
-     (metric='disk0_MB/s' OR metric LIKE '%rMB/s')
-   GROUP BY tests.server,tests.test,metric,scale,script,set,collected
-   ORDER BY tests.server,tests.test,metric,scale,script,set,collected
-  ),
-t AS
-(SELECT r.server,r.test,r.scale,r.script,r.set,
-  max_read_MBps,
-  max_write_MBps,
-  CASE WHEN r.metric LIKE '%rMB/s'
-    THEN round(max_read_MBps + max_write_MBps)
-    ELSE max_read_MBps
-    END AS max_total_MBps
-FROM r,w
-WHERE
-  r.server=w.server AND r.test=w.test AND
-  r.set=w.set AND r.script=w.script AND
-  r.scale=w.scale AND
-  r.collected=w.collected
-  ),
-m AS
-  (SELECT server,set,script,test,scale,
-    max(max_read_MBps) AS max_read_MBps,
-    max(max_write_MBps) AS max_write_MBps,
-    max(max_total_MBps) AS max_total_MBps
-  FROM t
-  GROUP BY server,set,script,test,scale,max_total_MBps
-  ),
-best AS
-  (SELECT
-    server,scale,script,set,
-    max_read_MBps,
-    max_write_MBps,
-    max_total_MBps,
-    ROW_NUMBER()
-    OVER(
-        PARTITION BY server,scale,script
-        ORDER BY max_total_MBps DESC
-    )  AS r
-    FROM m
-    ORDER BY server,scale,script,max_total_MBps DESC
-  )
-SELECT 
-    server,set,script,scale,
-    round(max_read_MBps) AS max_read_MBps,
-    round(max_write_MBps) AS max_write_MBps,
-    round(max_total_MBps) AS max_total_MBps
-FROM best WHERE r=1
-ORDER BY max_total_MBps DESC,server,set,script,scale;
+-- Best Complete Block Check (CBC) cell per server / size / script, by peak
+-- disk throughput. Two listings: highest total (read+write), then highest write.
+--
+-- Per second, each disk device contributes read + write MB/s (Linux
+-- <dev>_rMB/s + <dev>_wMB/s; Mac iostat's single combined disk0_MB/s). The cell
+-- peak is the best second on its busiest device, so idle disks and members of
+-- the same array never add together.
+--
+-- peak_watts is the cell's peak PkgWatt where the power collector ran
+-- (NULL before SUDODATA=1). It is shown, not required, because the published
+-- CBC validation predates package power.
+--
+--   psql -d results -f reports/cbc-best.sql
 
-WITH w AS
-  (SELECT
-     tests.server,tests.test,
-     scale,script,set,
-     metric,collected,
-     max(value) AS max_write_MBps
-   FROM test_metrics_data,tests
-   WHERE
-     tests.server=test_metrics_data.server AND
-     tests.test=test_metrics_data.test AND
-     script LIKE 'cbc%' AND
-     (metric='disk0_MB/s' OR metric LIKE '%wMB/s')
-   GROUP BY tests.server,tests.test,metric,scale,script,set,collected
-   ORDER BY tests.server,tests.test,metric,scale,script,set,collected
-  ),
-r AS
-  (SELECT
-     tests.server,tests.test,
-     scale,script,set,
-     metric,collected,
-     max(value) AS max_read_MBps
-   FROM test_metrics_data,tests
-   WHERE
-     tests.server=test_metrics_data.server AND
-     tests.test=test_metrics_data.test AND
-     script LIKE 'cbc%' AND
-     (metric='disk0_MB/s' OR metric LIKE '%rMB/s')
-   GROUP BY tests.server,tests.test,metric,scale,script,set,collected
-   ORDER BY tests.server,tests.test,metric,scale,script,set,collected
-  ),
-t AS
-(SELECT r.server,r.test,r.scale,r.script,r.set,
-  max_read_MBps,
-  max_write_MBps,
-  CASE WHEN r.metric LIKE '%rMB/s'
-    THEN round(max_read_MBps + max_write_MBps)
-    ELSE max_read_MBps
-    END AS max_total_MBps
-FROM r,w
-WHERE
-  r.server=w.server AND r.test=w.test AND
-  r.set=w.set AND r.script=w.script AND
-  r.scale=w.scale AND
-  r.collected=w.collected
-  ),
-m AS
-  (SELECT server,set,script,test,scale,
-    max(max_read_MBps) AS max_read_MBps,
-    max(max_write_MBps) AS max_write_MBps,
-    max(max_total_MBps) AS max_total_MBps
-  FROM t
-  GROUP BY server,set,script,test,scale,max_total_MBps
-  ),
-best AS
-  (SELECT
-    server,scale,script,set,
-    max_read_MBps,
-    max_write_MBps,
-    max_total_MBps,
-    ROW_NUMBER()
-    OVER(
-        PARTITION BY server,scale,script
-        ORDER BY max_total_MBps DESC
-    )  AS r
-    FROM m
-    ORDER BY server,scale,script,max_total_MBps DESC
-  )
+CREATE TEMP VIEW cbc_best AS
+WITH dev_sec AS (
+  SELECT
+    t.server, t.set, t.test, t.scale, t.script, t.clients,
+    d.collected,
+    regexp_replace(d.metric, '_[rw]MB/s$', '') AS dev,
+    max(CASE WHEN d.metric LIKE '%\_rMB/s' THEN d.value END) AS r,
+    max(CASE WHEN d.metric LIKE '%\_wMB/s' THEN d.value END) AS w,
+    max(CASE WHEN d.metric = 'disk0_MB/s' THEN d.value END) AS combined
+  FROM tests t
+  JOIN test_metrics_data d
+    ON d.server = t.server
+   AND d.test = t.test
+  WHERE t.script LIKE 'cbc%'
+    AND (d.metric LIKE '%\_rMB/s' OR d.metric LIKE '%\_wMB/s' OR d.metric = 'disk0_MB/s')
+  GROUP BY t.server, t.set, t.test, t.scale, t.script, t.clients,
+           d.collected, regexp_replace(d.metric, '_[rw]MB/s$', '')
+),
+per_test AS (
+  SELECT
+    server, set, test, scale, script, clients,
+    max(r) AS max_read_mbps,
+    max(w) AS max_write_mbps,
+    max(coalesce(combined, coalesce(r, 0) + coalesce(w, 0))) AS max_total_mbps
+  FROM dev_sec
+  GROUP BY server, set, test, scale, script, clients
+),
+power AS (
+  SELECT
+    t.server, t.test,
+    max(d.value) AS peak_watts
+  FROM tests t
+  JOIN test_metrics_data d
+    ON d.server = t.server
+   AND d.test = t.test
+  WHERE t.script LIKE 'cbc%'
+    AND d.metric = 'PkgWatt'
+  GROUP BY t.server, t.test
+),
+ranked AS (
+  SELECT
+    p.*,
+    pw.peak_watts,
+    row_number() OVER (
+      PARTITION BY p.server, p.scale, p.script
+      ORDER BY p.max_total_mbps DESC, p.set DESC, p.test DESC
+    ) AS by_total,
+    row_number() OVER (
+      PARTITION BY p.server, p.scale, p.script
+      ORDER BY p.max_write_mbps DESC NULLS LAST, p.set DESC, p.test DESC
+    ) AS by_write
+  FROM per_test p
+  LEFT JOIN power pw
+    ON pw.server = p.server
+   AND pw.test = p.test
+)
+SELECT * FROM ranked;
+
+\echo 'Best total (read+write) per server / size / script'
 SELECT
-    server,set,script,scale,
-    round(max_read_MBps) AS max_read_MBps,
-    round(max_write_MBps) AS max_write_MBps,
-    round(max_total_MBps) AS max_total_MBps
-FROM best WHERE r=1
-ORDER BY max_write_MBps DESC,server,set,script,scale;
+  server, set, script, scale, clients,
+  round(max_read_mbps)  AS max_read_mbps,
+  round(max_write_mbps) AS max_write_mbps,
+  round(max_total_mbps) AS max_total_mbps,
+  round(peak_watts)     AS peak_watts
+FROM cbc_best
+WHERE by_total = 1
+ORDER BY max_total_mbps DESC, server, set, script, scale;
 
+\echo 'Best write per server / size / script'
+SELECT
+  server, set, script, scale, clients,
+  round(max_read_mbps)  AS max_read_mbps,
+  round(max_write_mbps) AS max_write_mbps,
+  round(max_total_mbps) AS max_total_mbps,
+  round(peak_watts)     AS peak_watts
+FROM cbc_best
+WHERE by_write = 1
+ORDER BY max_write_mbps DESC NULLS LAST, server, set, script, scale;

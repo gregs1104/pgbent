@@ -119,7 +119,19 @@ Note that while the other methods of running CBC allow fractions of a GB for the
 
 ## Automated workload driver
 
-A pgbench CBC workload driver at `wl/cbc` is available to make it easier to run every step with individual metrics collection. `pgbench-tools` workloads generate a series of configuration files, run each test with `pgbench`, and save the results into a results database for analysis. A sample report at `reports/cbc-best.sql` shows the results with associated disk metrics. On the Mac this includes only disk0 throughput.
+A pgbench CBC workload driver at `wl/cbc` is available to make it easier to run every step with individual metrics collection. `pgbench-tools` workloads generate a series of configuration files, run each test with `pgbench`, and save the results into a results database for analysis.
+
+```bash
+./wl/cbc 384                                   # size in GB; new set, default client ladder
+SETCLIENTS="10 16 20 24" ./wl/cbc 384          # client ladder for the select steps
+SKIP_NEWSET=1 ./wl/cbc 384                     # append to the current set
+```
+
+The driver keeps the step order exactly as above, and follows the same conventions as the other farm workloads: it starts a new set (`SKIP_NEWSET=1` appends), writes fresh `params` for every step, and posts one `util/notify-done` message when the whole series finishes (`SKIP_NOTIFY=1` suppresses it). If `CREATE TABLE AS`, `VACUUM`, `CREATE INDEX` or `CLUSTER` fails, the later steps are skipped, since they need that table. A failed select-ladder cell is counted and the series continues. `SETCLIENTS` (default `1 2 4 8 16 32`) and `RUNTIME` (default 120 seconds) apply to the three select ladders; set the clients to the host's real scheduling points instead of powers of two where that matters, such as 10/16/20/24 on a 20-core system.
+
+`wl/cbc` runs with `SKIPINIT=1`. Without it, `benchwarmer` runs a `vacuum` and `checkpoint` after every step, which does VACUUM work before the `t01` step and re-warms or flushes the cache. That undoes the designed order, and the `psql` driver has no such cleanup either. Older CBC history (for example twilight set 92) was collected with `SKIPINIT=0`, and `SKIPINIT=0 ./wl/cbc` reproduces it.
+
+A sample report at `reports/cbc-best.sql` shows the best cell per server, size and script, listed by total throughput and then by write throughput. Each cell reports its peak read, write and total MB/s on its busiest disk, plus peak package watts where the power collector ran. On the Mac this is only `disk0` combined throughput, since `iostat` there doesn't separate reads from writes.
 
 The workload version of CBC also includes a second copy of the `cbc-t03-select-max` script labeled to distinguish the runs expected to use an index. The test itself is identical; the script name is simply `cbc-t06-iselect-max` instead for identification and sorting.
 

@@ -1,89 +1,136 @@
-#!/bin/bash -ex
-# CBC workload for pgbench automation
-# Input scale parameter is size in GB, not regular pgbench unit.
-# Minimum size for pgbench run CBC is 1GB=1 scale unit.  pgbench
-# client driver doesn't handle fractions.
+#!/bin/bash
+# Complete Block Check (CBC) as a pgbench-tools workload.
+#
+# Pipeline order is the cache defense — do not reorder (see docs/workloads/cbc.md
+# § Why the order matters):
+#   t00 CTAS → t01 VACUUM FREEZE → t02 CREATE INDEX →
+#   t03 select-max ladder → t04 range select ladder → t05 CLUSTER →
+#   t06 indexed select-max ladder
+# Steps t00–t02 and t05 run once (1 client, 1 transaction). t03/t04/t06 sweep
+# clients for RUNTIME seconds each.
+#
+# The database should be 2–4× RAM. Input is size in GB (pgbench scale units for
+# this workload), not the normal pgbench scale. Minimum 1; pgbench cannot take
+# fractions (use tests/cbc/cbc for those).
+#
+# Like wl/select-range, this runs under benchwarmer with SKIPINIT=1 by default:
+# the per-test `vacuum`/`checkpoint` cleanup between steps would do VACUUM work
+# before t01 and re-warm or flush the cache, which defeats the designed order
+# (the psql driver, tests/cbc/cbc-psql.sql, has no cleanup between steps either).
+# Set SKIPINIT=0 to reproduce the older behavior (e.g. twilight set 92).
+#
+# Usage (from pgbent root):
+#   ./wl/cbc               # 20GB
+#   ./wl/cbc 384           # size in GB
+#   SETCLIENTS="10 16 20 24" ./wl/cbc 384
+#   SKIP_NEWSET=1 ./wl/cbc 384   # append to the current set
+#
+# Env:
+#   SIZEGB      default 20 (or first argument)
+#   SETCLIENTS  default "1 2 4 8 16 32" — clients for the t03/t04/t06 ladders
+#   RUNTIME     default 120 seconds per ladder cell
+#   COOLDOWN    default 1 second between steps
+#   SKIPINIT    default 1
+#   SKIP_NEWSET default 0 — set 1 to append to the current set
+#   SKIP_NOTIFY default 0 — set 1 to skip util/notify-done
 
-SIZEGB="$1"
-if [ -z "$SIZEGB" ] ; then
-  SIZEGB="20"
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+SIZEGB="${1:-${SIZEGB:-20}}"
+SETCLIENTS="${SETCLIENTS:-1 2 4 8 16 32}"
+RUNTIME="${RUNTIME:-120}"
+COOLDOWN="${COOLDOWN:-1}"
+SKIPINIT="${SKIPINIT:-1}"
+
+if ! [[ "$SIZEGB" =~ ^[1-9][0-9]*$ ]]; then
+  echo "wl/cbc: size must be a whole number of GB >= 1, got '$SIZEGB'" >&2
+  echo "        (use tests/cbc/cbc for fractional sizes)" >&2
+  exit 2
 fi
 
-# Sleep between steps in seconds
-COOLDOWN=1
+ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 
-# cbc-t00-ctas.sql  cbc-t01-vacuum.sql  cbc-t02-index.sql
-TOTTRANS=1
-echo "SCALE=$SIZEGB"  > params
-echo "RUNTIME=\"\""  >> params
-echo "TOTTRANS=$TOTTRANS"  >> params
+# Fresh params for each step (never append onto a stale file).
+#   once   — one transaction, no runtime
+#   timed  — RUNTIME seconds
+write_params() {
+  local script="$1" mode="$2"
+  {
+    echo "SCALE=$SIZEGB"
+    echo "SCRIPT=$script"
+    echo "SKIPINIT=$SKIPINIT"
+    if [ "$mode" = "once" ]; then
+      echo 'RUNTIME=""'
+      echo "TOTTRANS=1"
+    else
+      echo "RUNTIME=$RUNTIME"
+    fi
+  } > params
+}
 
-# TODO Investigate cleanup after CTAS step, it may be doing VACUUM work we don't want yet
+FAILED=0
 
-SCRIPT="cbc/cbc-t00-ctas"
-echo "SCRIPT=$SCRIPT"  >> params
-./benchwarmer 1
-sleep $COOLDOWN
+# Run one step. $1=script $2=once|timed $3=clients. Returns benchwarmer's rc.
+step() {
+  local script="$1" mode="$2" clients="$3"
+  write_params "$script" "$mode"
+  echo "$(ts) $script clients=$clients"
+  ./benchwarmer "$clients"
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "$(ts) $script clients=$clients failed rc=$rc" >&2
+  fi
+  sleep "$COOLDOWN"
+  return $rc
+}
 
-SCRIPT="cbc/cbc-t01-vacuum"
-echo "SCRIPT=$SCRIPT"  >> params
-./benchwarmer 1
-sleep $COOLDOWN
+fail_pipeline() {
+  echo "$(ts) CBC aborted: $1 failed; later steps need its table" >&2
+  util_notify failed "CBC ${SIZEGB}GB aborted at $1"
+  exit 1
+}
 
-SCRIPT="cbc/cbc-t02-index"
-echo "SCRIPT=$SCRIPT"  >> params
-./benchwarmer 1
-sleep $COOLDOWN
-  
-# cbc-t03-select-max.sql
+util_notify() {
+  if [ "${SKIP_NOTIFY:-0}" != "1" ]; then
+    util/notify-done "$1" "$2"
+  fi
+}
 
-SCRIPT="cbc/cbc-t03-select-max"
-SETCLIENTS="1 2 4 8 16 32"
-RUNTIME=120
+# Run a ladder; failures are counted, not fatal.
+ladder() {
+  local script="$1" c
+  for c in $SETCLIENTS; do
+    step "$script" timed "$c" || FAILED=$((FAILED + 1))
+  done
+}
 
-echo "SCALE=$SIZEGB"  > params
-echo "RUNTIME=$RUNTIME"  >> params
-echo "SCRIPT=$SCRIPT"  >> params
+if [ "${SKIP_NEWSET:-0}" != "1" ]; then
+  ./newset "Complete Block Check ${SIZEGB}GB — clients ${SETCLIENTS}"
+fi
 
-for c in $SETCLIENTS ; do
-  ./benchwarmer $c
-  sleep $COOLDOWN
-done
+echo "=== CBC ${SIZEGB}GB ==="
+echo "SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT"
 
-# cbc-t04-selectr.sql
-SCRIPT="cbc/cbc-t04-selectr"
+# Build the table. Each of these depends on the one before it.
+step cbc/cbc-t00-ctas   once 1 || fail_pipeline cbc-t00-ctas
+step cbc/cbc-t01-vacuum once 1 || fail_pipeline cbc-t01-vacuum
+step cbc/cbc-t02-index  once 1 || fail_pipeline cbc-t02-index
 
-echo "SCALE=$SIZEGB"  > params
-echo "RUNTIME=$RUNTIME"  >> params
-echo "SCRIPT=$SCRIPT"  >> params
+ladder cbc/cbc-t03-select-max
+ladder cbc/cbc-t04-selectr
 
-for c in $SETCLIENTS ; do
-  ./benchwarmer $c
-  sleep $COOLDOWN
-done
+step cbc/cbc-t05-cluster once 1 || fail_pipeline cbc-t05-cluster
 
-# cbc-t05-cluster.sql
-SCRIPT="cbc/cbc-t05-cluster"
-TOTTRANS=1
-
-echo "SCALE=$SIZEGB"  > params
-echo "TOTTRANS=$TOTTRANS"  >> params
-echo "RUNTIME=\"\""  >> params
-echo "SCRIPT=$SCRIPT"  >> params
-./benchwarmer 1
-sleep $COOLDOWN
-
-# cbc-t06-iselect-max.sql
-SCRIPT="cbc/cbc-t06-iselect-max"
-
-echo "SCALE=$SIZEGB"  > params
-echo "RUNTIME=$RUNTIME"  >> params
-echo "SCRIPT=$SCRIPT"  >> params
-
-for c in $SETCLIENTS ; do
-  ./benchwarmer $c
-  sleep $COOLDOWN
-done
+# Same SELECT as t03, now against the clustered table (should use the index).
+ladder cbc/cbc-t06-iselect-max
 
 ./webreport
-echo Finished CBC workload series
+echo "$(ts) Finished CBC workload series failures=$FAILED"
+
+if [ "$FAILED" -eq 0 ]; then
+  util_notify done "Complete Block Check ${SIZEGB}GB done (clients ${SETCLIENTS})"
+else
+  util_notify failed "Complete Block Check ${SIZEGB}GB finished with ${FAILED} ladder cell error(s)"
+fi
+exit "$FAILED"
