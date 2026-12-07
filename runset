@@ -32,7 +32,8 @@ if [ ! -f "${TESTDIR}/${SCRIPT}.sql" ]; then
   echo "This is normal for non-pgbench binaries or for internally run pgbench initialization steps"
 fi
 
-$TESTPSQL -c "CREATE EXTENSION pg_buffercache;"
+$TESTPSQL -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache;"
+$TESTPSQL -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
 
 for SCALE in $SCALES; do
   #

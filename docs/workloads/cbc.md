@@ -33,7 +33,7 @@ Hosted PostgreSQL services give you no way to clear the operating system or data
 | `CLUSTER` | Writes a new heap and index under new file nodes, so anything cached from before is dead. The reread of the old table is another cold pass. |
 | `max()` by `name`, indexed | Runs last against a cold, much smaller access pattern on the final layout. By now it is a quick index lookup. |
 
-That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below shows the result: on well-cooled systems the stress steps reach 89–100% of the drive's rated speed, and only thermally limited hardware falls short. VACUUM and CLUSTER are included deliberately as heavy block I/O paths that PostgreSQL has tuned for high performance. The VACUUM step runs with `FREEZE`, so on a freshly loaded table it benchmarks that specific kind of work (reading the whole heap and rewriting every page to freeze it and set the visibility map). It is not the general dead-row cleanup case, which is the one that gains from parallel vacuum workers; that belongs in a separate test.
+That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below is where the measured result belongs; the table there predates the current scripts and is being re-collected. VACUUM and CLUSTER are included deliberately as heavy block I/O paths that PostgreSQL has tuned for high performance. The VACUUM step runs with `FREEZE`, so on a freshly loaded table it benchmarks that specific kind of work (reading the whole heap and rewriting every page to freeze it and set the visibility map). It is not the general dead-row cleanup case, which is the one that gains from parallel vacuum workers; that belongs in a separate test.
 
 ## Example collector output
 
@@ -136,6 +136,8 @@ A sample report at `reports/cbc-best.sql` shows the best cell per server, size a
 The workload version of CBC also includes a second copy of the `cbc-t02-select-max` script labeled to distinguish the runs after the index exists. The test itself is identical; the script name is simply `cbc-t06-iselect-max` instead for identification and sorting.
 
 ## Storage throughput validation
+
+> **Being re-collected.** The table below was produced by an earlier version of the scripts that built the index before the selects (not the tutorial order) and by a results report that computed the read and write peaks incorrectly. Treat it as history, not as a reference. Current-script results will replace it.
 
 To prove that CBC is effective at stressing system storage, four test systems were used:
 
