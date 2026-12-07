@@ -4,6 +4,11 @@
 -- Requires peak package watts so pre-power twilight Range Scan history drops out.
 -- Skips readahead-study cells that briefly shared the select-range name.
 --
+-- avg busy% (100 - idle), avg sys% and avg aqu-sz are whole-test averages (the
+-- aqu-sz is the busiest device's). They show whether a ceiling is CPU (busy
+-- near 100, sys% climbing) or the drive (aqu-sz and latency growing). The Mac
+-- has no per-device aqu-sz, so that column is NULL there.
+--
 --   psql -d results -f reports/select-range-best.sql
 
 WITH disk_peaks AS (
@@ -29,7 +34,11 @@ best_disk AS (
     CASE
       WHEN metric = 'disk0_MB/s' THEN 'disk0_MB/s'
       ELSE regexp_replace(metric, '_rMB/s$', '_r/s')
-    END AS rs_metric
+    END AS rs_metric,
+    CASE
+      WHEN metric = 'disk0_MB/s' THEN NULL
+      ELSE regexp_replace(metric, '_rMB/s$', '_aqu-sz')
+    END AS aqu_metric
   FROM disk_peaks
   ORDER BY server, test, peak DESC
 ),
@@ -49,6 +58,12 @@ per_test AS (
       AS avg_rmb_s,
     round(max(d.value) FILTER (WHERE d.metric = bd.rs_metric)::numeric, 0)
       AS peak_r_s,
+    round((100 - avg(d.value) FILTER (WHERE d.metric = 'id'))::numeric, 0)
+      AS avg_busy_pct,
+    round(avg(d.value) FILTER (WHERE d.metric = 'sy')::numeric, 0)
+      AS avg_sys_pct,
+    round(avg(d.value) FILTER (WHERE d.metric = bd.aqu_metric)::numeric, 1)
+      AS avg_aqu_sz,
     round(max(
       CASE
         WHEN d.metric = 'Combined_Power_mW' THEN d.value * 0.001
@@ -79,6 +94,9 @@ SELECT
   peak_rmb_s AS "peak rMB/s",
   avg_rmb_s AS "avg rMB/s",
   peak_r_s AS "peak r/s",
+  avg_busy_pct AS "avg busy%",
+  avg_sys_pct AS "avg sys%",
+  avg_aqu_sz AS "avg aqu-sz",
   peak_pkg_watt AS "peak PkgWatt"
 FROM per_test
 WHERE peak_pkg_watt IS NOT NULL

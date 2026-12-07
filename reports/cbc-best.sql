@@ -10,6 +10,10 @@
 -- best-cell reports: cells without package power (older runs, or runs where
 -- the collector did not capture data) are excluded.
 --
+-- busy_pct (100 - idle), sys_pct and aqu_sz (busiest device) are whole-test
+-- averages. They show whether a stage is CPU-bound (busy near 100, sys_pct
+-- climbing) or drive-bound (aqu_sz growing). NULL aqu_sz on the Mac.
+--
 -- wal_level / fsync are the durability profile (fast vs durable), and
 -- w_p_g / p_m_w are max_parallel_workers_per_gather / _maintenance_workers.
 -- All come from test_settings, so every row says what it was run with.
@@ -55,6 +59,28 @@ power AS (
     AND d.metric = 'PkgWatt'
   GROUP BY t.server, t.test
 ),
+best_dev AS (
+  SELECT DISTINCT ON (server, test) server, test, dev
+  FROM (
+    SELECT server, test, dev,
+           max(coalesce(combined, coalesce(r, 0) + coalesce(w, 0))) AS pk
+    FROM dev_sec
+    GROUP BY server, test, dev
+  ) x
+  ORDER BY server, test, pk DESC
+),
+cpu AS (
+  SELECT
+    b.server, b.test,
+    round((100 - avg(d.value) FILTER (WHERE d.metric = 'id'))::numeric, 0) AS busy_pct,
+    round(avg(d.value) FILTER (WHERE d.metric = 'sy')::numeric, 0) AS sys_pct,
+    round(avg(d.value) FILTER (WHERE d.metric = b.dev || '_aqu-sz')::numeric, 1) AS aqu_sz
+  FROM best_dev b
+  JOIN test_metrics_data d
+    ON d.server = b.server
+   AND d.test = b.test
+  GROUP BY b.server, b.test
+),
 cfg AS (
   SELECT
     t.server, t.test,
@@ -76,6 +102,7 @@ ranked AS (
   SELECT
     p.*,
     pw.peak_watts,
+    u.busy_pct, u.sys_pct, u.aqu_sz,
     c.wal_level, c.fsync, c.w_p_g, c.p_m_w,
     row_number() OVER (
       PARTITION BY p.server, p.scale, p.script
@@ -89,6 +116,9 @@ ranked AS (
   JOIN power pw
     ON pw.server = p.server
    AND pw.test = p.test
+  LEFT JOIN cpu u
+    ON u.server = p.server
+   AND u.test = p.test
   LEFT JOIN cfg c
     ON c.server = p.server
    AND c.test = p.test
@@ -102,6 +132,7 @@ SELECT
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
   round(peak_watts)     AS peak_watts,
+  busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
 WHERE by_total = 1
@@ -114,6 +145,7 @@ SELECT
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
   round(peak_watts)     AS peak_watts,
+  busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
 WHERE by_write = 1
