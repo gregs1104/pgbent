@@ -27,17 +27,17 @@ Hosted PostgreSQL services give you no way to clear the operating system or data
 | --- | --- |
 | `CREATE TABLE AS` | Writes fresh pages. There is nothing useful cached beforehand, and it leaves recently written data behind. |
 | `VACUUM (FREEZE)` | The new table has no visibility map yet, so it reads the whole table and rewrites it. The table is larger than RAM, so the earliest pages are already evicted. |
+| `max()` by `name`, no index | With no index the query has to scan the whole heap, in parallel. It runs twice in a row: the first run reads a heap larger than RAM, and the second shows how much of that the first left in cache. |
+| Range select (`t03-selectr`) | Scans only the first part of the heap, which was evicted long ago. It is a cold sequential read, and the highest read-rate step. |
 | `CREATE INDEX` | Another full pass over a table larger than RAM, then a sort and write for the index. |
-| `max()` by `name` (initially a sequential scan) | Run twice in a row. The first run reads a heap larger than RAM; the second shows how much of it the first left in cache. |
-| Range select (`t04-selectr`) | Scans only the first part of the heap, which was evicted long ago. It is a cold sequential read, and the highest read-rate step. |
 | `CLUSTER` | Writes a new heap and index under new file nodes, so anything cached from before is dead. The reread of the old table is another cold pass. |
-| `max()` by `name` (indexed) | Runs last against a cold, much smaller access pattern on the final layout. By now it is a quick index lookup. |
+| `max()` by `name`, indexed | Runs last against a cold, much smaller access pattern on the final layout. By now it is a quick index lookup. |
 
-That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below shows the result: on well-cooled systems the stress steps reach 89–100% of the drive's rated speed, and only thermally limited hardware falls short. VACUUM and CLUSTER are included deliberately as parallel I/O paths that PostgreSQL has tuned for high performance.
+That is why CBC works on hosted systems where `drop_caches` is not available, and why the results track the storage rather than whatever happened to be cached. The [storage throughput validation](#storage-throughput-validation) below shows the result: on well-cooled systems the stress steps reach 89–100% of the drive's rated speed, and only thermally limited hardware falls short. VACUUM and CLUSTER are included deliberately as heavy block I/O paths that PostgreSQL has tuned for high performance. The VACUUM step runs with `FREEZE`, so on a freshly loaded table it benchmarks that specific kind of work (reading the whole heap and rewriting every page to freeze it and set the visibility map). It is not the general dead-row cleanup case, which is the one that gains from parallel vacuum workers; that belongs in a separate test.
 
 ## Example collector output
 
-Here's a lightly formatted example via the collector script. Hardware is AMD 7700X processor, 128GB RAM, SK41 2TB SSD; times are in milliseconds, sizes in bytes, disk rates in MB/s:
+Here's a lightly formatted example via the collector script. Hardware is AMD 7700X processor, 128GB RAM, SK41 2TB SSD; times are in milliseconds, sizes in bytes, disk rates in MB/s. This sample is from an earlier version of the script that built the index before running the selects. The collector now follows the [tutorial]({{ '/workloads/cbc/tutorial/' | relative_url }}) order, with `CREATE_INDEX` listed after `SELECT_r`:
 
 ```
 SERVER        siren
@@ -87,8 +87,8 @@ Output is in the key/value style, shown as an example above.
 The workload runs in `pgbench` utilizing its scale setting. To make this compatible with using `pgbench-tools` to monitor each step, the pieces are split into individual files, also allowing execution by multiple clients. Currently that includes:
 
 ```
-cbc-t00-ctas.sql    cbc-t01-vacuum.sql    cbc-t02-index.sql
-cbc-t03-select-max.sql    cbc-t04-selectr.sql    cbc-t05-cluster.sql
+cbc-t00-ctas.sql    cbc-t01-vacuum.sql    cbc-t02-select-max.sql
+cbc-t03-selectr.sql    cbc-t04-index.sql    cbc-t05-cluster.sql
 ```
 
 (All under `tests/cbc/`.)
@@ -100,19 +100,19 @@ createdb cbc
 psql -d cbc -c "DROP TABLE settings_loop"
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t00-ctas.sql cbc
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t01-vacuum.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-index.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t03-select-max.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t03-select-max.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t04-selectr.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t03-selectr.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t04-index.sql cbc
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t05-cluster.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t03-select-max.sql cbc
-pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t03-select-max.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
+pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
 ```
 
 Many of these steps can only run once. The main SELECT query can of course be run in parallel. This example starts 4 clients running it for 120 seconds, same as the automated workload because that's usually enough to observe heat issues:
 
 ```bash
-pgbench -n -T 120 -c 4 -s 20 -f tests/cbc/cbc-t03-select-max.sql cbc
+pgbench -n -T 120 -c 4 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
 ```
 
 Note that while the other methods of running CBC allow fractions of a GB for the size setting, `pgbench` scales must be integers of 1 or larger. To test under 1GB configurations with `pgbench` you'd need to adjust the way the input scale is handled.
@@ -133,7 +133,7 @@ The driver keeps the step order exactly as above, and follows the same conventio
 
 A sample report at `reports/cbc-best.sql` shows the best cell per server, size and script, listed by total throughput and then by write throughput. Each cell reports its peak read, write and total MB/s on its busiest disk, plus peak package watts where the power collector ran. On the Mac this is only `disk0` combined throughput, since `iostat` there doesn't separate reads from writes.
 
-The workload version of CBC also includes a second copy of the `cbc-t03-select-max` script labeled to distinguish the runs expected to use an index. The test itself is identical; the script name is simply `cbc-t06-iselect-max` instead for identification and sorting.
+The workload version of CBC also includes a second copy of the `cbc-t02-select-max` script labeled to distinguish the runs after the index exists. The test itself is identical; the script name is simply `cbc-t06-iselect-max` instead for identification and sorting.
 
 ## Storage throughput validation
 
@@ -148,11 +148,11 @@ Tests tried a range of sizes, and as usual for benchmarking like this 3–4× RA
 
 | CPU | RAM | DB GB | Script | Metric | Best | Max | % Max |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| M1 Pro | 16 | 32 | t00-ctas | R+W | 5107 | 5263 | 97% |
+| M1 Pro | 16 | 32 | ctas | R+W | 5107 | 5263 | 97% |
 | M2 Air | 8 | 20 | t00-ctas | R+W | 2556 | 3238 | 79% |
-| R9 5950X | 128 | 384 | t04-selectr | read | 4709 | 5000 | 94% |
+| R9 5950X | 128 | 384 | selectr | read | 4709 | 5000 | 94% |
 | R9 5950X | 128 | 256 | t00-ctas | write | 4072 | 4300 | 95% |
-| R7 7700X | 128 | 384 | t04-selectr | read | 6240 | 7000 | 89% |
+| R7 7700X | 128 | 384 | selectr | read | 6240 | 7000 | 89% |
 | R7 7700X | 128 | 384 | t00-ctas | write | 6529 | 6500 | 100% |
 
 On the Mac, disk I/O data collected with `iostat` groups read and write operations into one total. In theory then, the M1 Pro capable of 5263MB/s writes and slightly higher reads has a true theoretical max combined value of over 10GB/s.

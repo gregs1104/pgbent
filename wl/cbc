@@ -2,12 +2,15 @@
 # Complete Block Check (CBC) as a pgbench-tools workload.
 #
 # Pipeline order is the cache defense — do not reorder (see docs/workloads/cbc.md
-# § Why the order matters):
-#   t00 CTAS → t01 VACUUM FREEZE → t02 CREATE INDEX →
-#   t03 select-max ladder → t04 range select ladder → t05 CLUSTER →
+# § Why the order matters). It follows the CBC tutorial:
+#   t00 CTAS → t01 VACUUM FREEZE →
+#   t02 select-max ladder (unindexed seq scan) → t03 range select ladder →
+#   t04 CREATE INDEX → t05 CLUSTER →
 #   t06 indexed select-max ladder
-# Steps t00–t02 and t05 run once (1 client, 1 transaction). t03/t04/t06 sweep
-# clients for RUNTIME seconds each.
+# Steps t00, t01, t04 and t05 run once (1 client, 1 transaction). t02/t03/t06
+# sweep clients for RUNTIME seconds each. The t02/t03 scans are the parallel
+# seq-scan stages (max_parallel_workers_per_gather); t04 is the parallel
+# index build (max_parallel_maintenance_workers).
 #
 # The database should be 2–4× RAM. Input is size in GB (pgbench scale units for
 # this workload), not the normal pgbench scale. Minimum 1; pgbench cannot take
@@ -115,14 +118,15 @@ echo "SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT"
 # Build the table. Each of these depends on the one before it.
 step cbc/cbc-t00-ctas   once 1 || fail_pipeline cbc-t00-ctas
 step cbc/cbc-t01-vacuum once 1 || fail_pipeline cbc-t01-vacuum
-step cbc/cbc-t02-index  once 1 || fail_pipeline cbc-t02-index
 
-ladder cbc/cbc-t03-select-max
-ladder cbc/cbc-t04-selectr
+# Unindexed: both selects have to scan the whole heap.
+ladder cbc/cbc-t02-select-max
+ladder cbc/cbc-t03-selectr
 
+step cbc/cbc-t04-index   once 1 || fail_pipeline cbc-t04-index
 step cbc/cbc-t05-cluster once 1 || fail_pipeline cbc-t05-cluster
 
-# Same SELECT as t03, now against the clustered table (should use the index).
+# Same SELECT as t02, now against the indexed, clustered table.
 ladder cbc/cbc-t06-iselect-max
 
 ./webreport
