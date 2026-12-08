@@ -3,7 +3,9 @@
 diskwatch — compact live Linux iostat view (device + avg-cpu on one line).
 
 Spawns ``iostat -mxy 1`` for all disks, or one named disk, and reprints each
-sample as a single combined row until interrupted.
+sample as a single combined row until interrupted. The column header is
+reprinted every terminal-screen of printed rows (height from
+``shutil.get_terminal_size``, updated on SIGWINCH).
 
 Usage:
   util/diskwatch              # all devices (idle rows included)
@@ -20,6 +22,7 @@ Example line (from an iostat frame)::
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -52,6 +55,14 @@ HEADER = FMT.format(
 def die(msg: str, code: int = 1) -> None:
     sys.stderr.write(f"diskwatch: {msg}\n")
     sys.exit(code)
+
+
+def term_rows() -> int:
+    """Visible terminal rows; fallback when stdout is not a tty."""
+    try:
+        return max(2, shutil.get_terminal_size(fallback=(80, 24)).lines)
+    except OSError:
+        return 24
 
 
 def fmt_num(s: str, decimals: int | None = None) -> str:
@@ -184,7 +195,21 @@ def main() -> int:
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
 
-    print(HEADER, flush=True)
+    # Reprint header every screenful of *printed* rows (vmstat-style).
+    # Re-read height on SIGWINCH / before each page so resizes stick.
+    rows_left = 0  # force an immediate header
+    page_data = 1
+
+    def refresh_page() -> None:
+        nonlocal page_data
+        page_data = max(1, term_rows() - 1)
+
+    def on_winch(_signum=None, _frame=None) -> None:
+        refresh_page()
+
+    refresh_page()
+    if hasattr(signal, "SIGWINCH"):
+        signal.signal(signal.SIGWINCH, on_winch)
 
     cpu: dict[str, str] | None = None
     cols: dict[str, int] | None = None
@@ -224,7 +249,14 @@ def main() -> int:
         tot, row = parsed
         if suppress_zero and tot == 0:
             continue
+
+        if rows_left <= 0:
+            refresh_page()
+            print(HEADER, flush=True)
+            rows_left = page_data
+
         print(row, flush=True)
+        rows_left -= 1
 
     return proc.wait() or 0
 

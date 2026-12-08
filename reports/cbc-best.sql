@@ -1,5 +1,11 @@
 -- Top Complete Block Check (CBC) cells by peak disk throughput. Two listings:
 -- highest total (read+write), then highest write — 20 rows each.
+-- Excludes indexed select (t06) and peaks under 100 MB/s so top-N stays meaningful.
+--
+-- Note: this legacy report does not include IO-worker knob columns (the PG18
+-- `io_workers` vs PG19 `io_min_workers`/`io_max_workers` split). Use:
+--   reports/cbc-best-pg18.sql
+--   reports/cbc-best-pg19.sql
 --
 -- Per second, each disk device contributes read + write MB/s (Linux
 -- <dev>_rMB/s + <dev>_wMB/s; Mac iostat's single combined disk0_MB/s). The cell
@@ -24,6 +30,7 @@ CREATE TEMP VIEW cbc_best AS
 WITH dev_sec AS (
   SELECT
     t.server, t.set, t.test, t.scale, t.script, t.clients,
+    substring(t.server_version FROM 'PostgreSQL ([0-9]+)') AS ver,
     d.collected,
     regexp_replace(d.metric, '_[rw]MB/s$', '') AS dev,
     max(CASE WHEN d.metric LIKE '%\_rMB/s' THEN d.value END) AS r,
@@ -36,16 +43,16 @@ WITH dev_sec AS (
   WHERE t.script LIKE 'cbc%'
     AND (d.metric LIKE '%\_rMB/s' OR d.metric LIKE '%\_wMB/s' OR d.metric = 'disk0_MB/s')
   GROUP BY t.server, t.set, t.test, t.scale, t.script, t.clients,
-           d.collected, regexp_replace(d.metric, '_[rw]MB/s$', '')
+           ver, d.collected, regexp_replace(d.metric, '_[rw]MB/s$', '')
 ),
 per_test AS (
   SELECT
-    server, set, test, scale, script, clients,
+    server, set, test, scale, script, clients, ver,
     max(r) AS max_read_mbps,
     max(w) AS max_write_mbps,
     max(coalesce(combined, coalesce(r, 0) + coalesce(w, 0))) AS max_total_mbps
   FROM dev_sec
-  GROUP BY server, set, test, scale, script, clients
+  GROUP BY server, set, test, scale, script, clients, ver
 ),
 power AS (
   SELECT
@@ -120,12 +127,16 @@ ranked AS (
   LEFT JOIN cfg c
     ON c.server = p.server
    AND c.test = p.test
+  -- Indexed client-ladder (t06) is not a disk-throughput mark; skip it so
+  -- top-N is not padded with ~0 MB/s rows. Also drop trivial peaks.
+  WHERE p.script NOT LIKE '%iselect%'
+    AND p.max_total_mbps >= 100
 )
 SELECT * FROM ranked;
 
 \echo 'Top 20 total (read+write)'
 SELECT
-  server, set, test, script, scale, clients,
+  server, ver, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
@@ -138,7 +149,7 @@ ORDER BY by_total;
 
 \echo 'Top 20 write'
 SELECT
-  server, set, test, script, scale, clients,
+  server, ver, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
   round(max_write_mbps) AS max_write_mbps,
   round(max_total_mbps) AS max_total_mbps,
