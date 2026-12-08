@@ -26,6 +26,12 @@ Page-cache writeback (`vm.dirty_*`) is separate from this boot script — see [L
 
 Classic Postgres lore ties readahead to **sequential scans**. That case was measured in Greg’s 9.0 PG book; public comparative work has been thin since. pgbent’s standard `setra 4096` has been the lab default since its 2010 start.
 
+CBC `selectr` on **court** (arm64 DGX Spark, set **41**, 400 GB heap) is a clear modern seq-scan example: ascending then descending `read_ahead_kb` both peak at **2048**, with ~20% more peak GB/s than 128 and a fall-off again at 4096/8192.
+
+![NVIDIA P4242 CBC selectr: OS read-ahead ladder (peak and avg NVMe GB/s)]({{ '/images/cbc-readahead-court.png' | relative_url }})
+
+Regenerate: `MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.matplotlib-cache" .venv-graph/bin/python reports/cbc-readahead-court.py`
+
 Newer evidence on a **scattered** index→heap pattern (`select-scatter-64`, the Relations miniature):
 
 - On **court** (NVIDIA DGX Spark), `read_ahead_kb=0` roughly **halved** select-scatter-64 throughput vs 128/2048, both cold and hot, before and after the coalescing fix. 128 vs 2048 was flat. So “some readahead” matters even when the access pattern does not look like a seqscan; **zero** is the dangerous setting.

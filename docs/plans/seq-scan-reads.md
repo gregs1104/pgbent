@@ -18,8 +18,8 @@ Find how fast PostgreSQL can drive sequential heap reads on a given host, and wh
 
 | Host | CPU | Notes |
 |------|-----|--------|
-| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array (expander card; fury1 suspect). Enough data for now. |
-| **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Reference CBC + read-ahead + worker exploration. |
+| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array (expander card; fury1 suspect). **Next:** abbreviated Court-transfer sweep (below). |
+| **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Reference CBC + read-ahead + worker/gather exploration; peak ~11.3 GB/s (~80% of ~14 theoretical). |
 
 ## Workload progression
 
@@ -37,8 +37,8 @@ Hold durability and size fixed for a slice; cut one face at **medium spacing**; 
 | Reference                   | full CBC pipeline @ ~4× RAM                                    | set name + `test_settings`                                      | twilight 163 untuned / 164 tuned; court CBC 400 done                                                                                                                                                                                                        |
 | Batch / operation size | Linux `read_ahead_kb` on `selectr` (`t03`) | `tests.multi` = KB; set name for OS tune note | court sweep done; hotspot at 2048 KB |
 | Bitmap heap (opportunistic) | same `t02` SQL **after** index/CLUSTER | same `multi`; plan is bitmap index + heap scan | collected cheaply with the read-ahead sweep; **not a calibrated mark** — regression coverage only ([cbc.md]({{ '/workloads/cbc/' | relative_url }}) § stages) |
-| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` on `selectr` | `test_settings`; `tests.multi` = `io_workers` on the Court grid | Court set 42 done: peak jumps 3→6 then plateaus ~11 GB/s; **sweet spot 8–16**. Possible OSM wait story: I/O worker capacity, not only disk. |
-| Clients | mostly 1 on scan stages | `tests.clients` | t06 is the only stage where the client ladder matters |
+| Workers / I/O path | `io_workers`, combine, parallel caps, `io_method` on `selectr` | `test_settings`; `tests.multi` = `io_workers` on the Court grid | Court set 42: peak jumps 3→6 then plateaus ~11 GB/s; **sweet spot 8–16**. Gather revisited after iow raised (sets 46/48–50): matters once pool is off the floor; plateau ~11.1–11.4 with noise; **(20,20) overshoots**. `io_method`: **worker** edges io_uring. Clients=2 no gain. Possible OSM wait story: I/O worker capacity, not only disk. |
+| Clients | mostly 1 on scan stages | `tests.clients` | t06 is the only stage where the client ladder matters; Court selectr clients=2 matched peak, worse avg |
 
 ### `io_workers` sizing
 
@@ -75,6 +75,21 @@ Court set 43 (`io_workers=10`, EIC 16–512): **default 16 wins**. Raising EIC c
 Court set 45 (`io_combine_limit` 16–128 at 8kB units, max raised to 1MB): **default 16 (128kB) wins**. Larger combine sizes cut peak/avg and collapsed aqu; another “sounds like throughput” dial that hurts this seq-scan face. Leave combine at stock for later faces.
 
 Rare OS settings (governor, trim, coalescing) stay in the **set name** — not worth DB capture. `pgbent_tune info` lands the live disk/CPU snapshot in `pg_settings.txt` via `benchwarmer`.
+
+## Twilight abbreviated sweep (next)
+
+Court already mapped the faces in detail. Twilight gets a **confirmation transfer**, not a second full densify — room heat and Fury-array quirks argue for fewer cells. Expectation: knobs that moved Court will beat stock here; magnet negatives and edge overshoots probably stay flat or hurt.
+
+Hold CBC `selectr`, 1 client, RA **2048**, EIC/combine at stock **16**, `io_method=worker`, governor/trim/coalescing as on Court. Skip t02 except as free opportunistic noise.
+
+| Step | Cells | Why |
+|------|-------|-----|
+| 1. `io_workers` medium | **3, 6, 8, 12, 16** (gather left at stock 8) | Confirm the 3→6 cliff and 8–16 plateau on x86/Fury |
+| 2. gather @ best iow | At the step-1 winner (or **12** if flat): gather **8, 12, 16** | Interdependence check only — no (20,20), no 8-point densify |
+| 3. optional one-shots | Stock EIC vs one high EIC; worker vs one `io_uring` cell | Negatives on record if cheap; do not densify |
+| Skip | Full RA ladder, combine grid, clients>1, (20,20), warm-cache repeats | Court already showed these; drop_caches only if a cell looks suspiciously fast/slow vs NVMe |
+
+Stop when step 1–2 show the same shape as Court (cliff then plateau). Score peak/avg `*_rMB/s` (Fury device name may not be `nvme0n1`). Update this plan + XL class map only if Twilight wants a different sized default than **8**.
 
 ## Method notes
 
