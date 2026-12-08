@@ -1,5 +1,5 @@
--- Best Complete Block Check (CBC) cell per server / size / script, by peak
--- disk throughput. Two listings: highest total (read+write), then highest write.
+-- Top Complete Block Check (CBC) cells by peak disk throughput. Two listings:
+-- highest total (read+write), then highest write — 20 rows each.
 --
 -- Per second, each disk device contributes read + write MB/s (Linux
 -- <dev>_rMB/s + <dev>_wMB/s; Mac iostat's single combined disk0_MB/s). The cell
@@ -105,11 +105,9 @@ ranked AS (
     u.busy_pct, u.sys_pct, u.aqu_sz,
     c.wal_level, c.fsync, c.w_p_g, c.p_m_w,
     row_number() OVER (
-      PARTITION BY p.server, p.scale, p.script
       ORDER BY p.max_total_mbps DESC, p.set DESC, p.test DESC
     ) AS by_total,
     row_number() OVER (
-      PARTITION BY p.server, p.scale, p.script
       ORDER BY p.max_write_mbps DESC NULLS LAST, p.set DESC, p.test DESC
     ) AS by_write
   FROM per_test p
@@ -125,7 +123,7 @@ ranked AS (
 )
 SELECT * FROM ranked;
 
-\echo 'Best total (read+write) per server / size / script'
+\echo 'Top 20 total (read+write)'
 SELECT
   server, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
@@ -135,10 +133,10 @@ SELECT
   busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
-WHERE by_total = 1
-ORDER BY max_total_mbps DESC, server, set, script, scale;
+WHERE by_total <= 20
+ORDER BY by_total;
 
-\echo 'Best write per server / size / script'
+\echo 'Top 20 write'
 SELECT
   server, set, test, script, scale, clients,
   round(max_read_mbps)  AS max_read_mbps,
@@ -148,5 +146,5 @@ SELECT
   busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w
 FROM cbc_best
-WHERE by_write = 1
-ORDER BY max_write_mbps DESC NULLS LAST, server, set, script, scale;
+WHERE by_write <= 20
+ORDER BY by_write;

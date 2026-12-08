@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""
+diskwatch — compact live Linux iostat view (device + avg-cpu on one line).
+
+Spawns ``iostat -mxy 1`` for all disks, or one named disk, and reprints each
+sample as a single combined row until interrupted.
+
+Usage:
+  util/diskwatch              # all devices (idle rows included)
+  util/diskwatch nvme0n1      # one device
+  util/diskwatch -z           # suppress rows where rMB/s+wMB/s == 0
+  util/diskwatch -z nvme0n1
+
+Example line (from an iostat frame)::
+
+  Device    r/s  rMB/s    w/s   wMB/s  totMB/s aqu-sz  %util  %user  %nice %system %iowait  %steal  %idle
+  nvme0n1  8653   1081  10536    1317     2398 483.69 100.00 13.17   0.00    3.50   39.83    0.00   43.50
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+
+
+# Device left-aligned; numeric columns right-aligned. Header uses the same FMT.
+FMT = (
+    "{dev:<8} {rs:>6} {rmb:>6} {ws:>6} {wmb:>6} {tot:>7} "
+    "{aqu:>6} {util:>6} {user:>6} {nice:>6} {system:>7} "
+    "{iowait:>7} {steal:>7} {idle:>6}"
+)
+HEADER = FMT.format(
+    dev="Device",
+    rs="r/s",
+    rmb="rMB/s",
+    ws="w/s",
+    wmb="wMB/s",
+    tot="totMB/s",
+    aqu="aqu-sz",
+    util="%util",
+    user="%user",
+    nice="%nice",
+    system="%system",
+    iowait="%iowait",
+    steal="%steal",
+    idle="%idle",
+)
+
+
+def die(msg: str, code: int = 1) -> None:
+    sys.stderr.write(f"diskwatch: {msg}\n")
+    sys.exit(code)
+
+
+def fmt_num(s: str, decimals: int | None = None) -> str:
+    try:
+        v = float(s)
+    except ValueError:
+        return s
+    if decimals is None:
+        # Integers for rates that were whole in the sample; else 2 dp.
+        if abs(v - round(v)) < 1e-6:
+            return str(int(round(v)))
+        return f"{v:.2f}"
+    if decimals == 0:
+        return str(int(round(v)))
+    return f"{v:.{decimals}f}"
+
+
+def parse_cpu_line(line: str) -> dict[str, str] | None:
+    parts = line.split()
+    # "%user %nice %system %iowait %steal %idle" → 6 floats
+    if len(parts) < 6:
+        return None
+    try:
+        [float(x) for x in parts[:6]]
+    except ValueError:
+        return None
+    keys = ("%user", "%nice", "%system", "%iowait", "%steal", "%idle")
+    return dict(zip(keys, parts[:6]))
+
+
+def colmap(header_line: str) -> dict[str, int]:
+    cols = header_line.split()
+    return {name: i for i, name in enumerate(cols)}
+
+
+def device_row(
+    cols: dict[str, int], parts: list[str], cpu: dict[str, str]
+) -> tuple[float, str] | None:
+    def get(name: str, default: str = "0") -> str:
+        i = cols.get(name)
+        if i is None or i >= len(parts):
+            return default
+        return parts[i]
+
+    dev = get("Device", "")
+    if not dev or dev == "Device":
+        return None
+
+    rmb = float(get("rMB/s", "0"))
+    wmb = float(get("wMB/s", "0"))
+    tot = rmb + wmb
+
+    row = FMT.format(
+        dev=dev,
+        rs=fmt_num(get("r/s"), 0),
+        rmb=fmt_num(get("rMB/s"), 0),
+        ws=fmt_num(get("w/s"), 0),
+        wmb=fmt_num(get("wMB/s"), 0),
+        tot=fmt_num(str(tot), 0),
+        aqu=fmt_num(get("aqu-sz"), 2),
+        util=fmt_num(get("%util"), 2),
+        user=fmt_num(cpu["%user"], 2),
+        nice=fmt_num(cpu["%nice"], 2),
+        system=fmt_num(cpu["%system"], 2),
+        iowait=fmt_num(cpu["%iowait"], 2),
+        steal=fmt_num(cpu["%steal"], 2),
+        idle=fmt_num(cpu["%idle"], 2),
+    )
+    return tot, row
+
+
+def parse_args(argv: list[str]) -> tuple[bool, str | None]:
+    """Return (suppress_zero_rw, disk)."""
+    suppress = False
+    disk: str | None = None
+    for arg in argv[1:]:
+        if arg in ("-h", "--help"):
+            sys.stdout.write(
+                "usage: diskwatch [-z] [device]\n"
+                "  -z  suppress rows where rMB/s + wMB/s == 0\n"
+            )
+            sys.exit(0)
+        if arg == "-z":
+            suppress = True
+            continue
+        if arg.startswith("-"):
+            die(f"unknown option '{arg}'\nusage: diskwatch [-z] [device]")
+        if disk is not None:
+            die("usage: diskwatch [-z] [device]")
+        if not arg.replace("_", "").replace("-", "").isalnum():
+            die(f"bad device name '{arg}'")
+        disk = arg
+    return suppress, disk
+
+
+def main() -> int:
+    if sys.platform != "linux":
+        die("Linux only (needs sysstat iostat -mxy)", 2)
+
+    suppress_zero, disk = parse_args(sys.argv)
+
+    # -m MB, -x extended, -y omit since-boot sample. Idle filter is ours (-z).
+    cmd = ["iostat", "-mxy", "1"]
+    if disk:
+        cmd.append(disk)
+
+    try:
+        os.setsid()
+    except OSError:
+        pass
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+    except FileNotFoundError:
+        die("iostat not found (install sysstat)")
+
+    assert proc.stdout is not None
+
+    def _stop(_signum=None, _frame=None) -> None:
+        if proc.poll() is None:
+            proc.terminate()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+
+    print(HEADER, flush=True)
+
+    cpu: dict[str, str] | None = None
+    cols: dict[str, int] | None = None
+    want_cpu_values = False
+
+    for line in proc.stdout:
+        line = line.rstrip("\n")
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        if stripped.startswith("avg-cpu:"):
+            want_cpu_values = True
+            cpu = None
+            cols = None
+            continue
+
+        if want_cpu_values:
+            cpu = parse_cpu_line(stripped)
+            want_cpu_values = False
+            continue
+
+        if stripped.startswith("Device"):
+            cols = colmap(stripped)
+            continue
+
+        if cpu is None or cols is None:
+            continue
+
+        # Device data line
+        parts = stripped.split()
+        if len(parts) < 2:
+            continue
+        parsed = device_row(cols, parts, cpu)
+        if not parsed:
+            continue
+        tot, row = parsed
+        if suppress_zero and tot == 0:
+            continue
+        print(row, flush=True)
+
+    return proc.wait() or 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
