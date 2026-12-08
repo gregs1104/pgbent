@@ -53,26 +53,28 @@ Document the results-database hierarchy: how **server → test set → script �
 
 ### Benchmark parameter space
 
-Document how pgbent thinks about tests as a **five-dimensional space**, with **test set** holding configuration constant while exploring the grid. Defer a standalone docs page until there is UI to demonstrate; capture the model here for now.
+Document how pgbent thinks about tests as a **5D OLTP storage space**, with **test set** holding configuration constant while one **face** is explored. Defer a standalone docs page until there is UI to demonstrate; capture the model here for now. Feature direction: [goals.md](goals.md) § OLTP storage-space face browser.
+
+**Why five axes.** Each ACID property shows up as a *range* of workload behavior: Atomicity → commit size / locality; Consistency → WAL strategy; Isolation → client count; Durability → sync/write options; plus **scale**. That is the cube. Analytics workloads sit in other spaces; do not force them into this one.
 
 **Founding idea (8.2 vs 8.3).** Map a workload grid, run each cell **3–5 times**, and graph means with **error bars**. The original axes were **scale × clients**. Anything you can capture to a text file and import can become an axis or a plotted metric later — power sampling normalized across hardware is the modern example (`pgbent_powermon` → `test_metrics_data`). GUCs and durability knobs are the same idea: discrete points on a face of the space, told apart in SQL (`test_settings`), not by inventing a new product.
 
 Dimensions (spoken form used in studies; schema columns in parentheses):
 
 1. **Size / scale** — `tests.scale`, `dbsize`
-2. **Clients** — `tests.clients`
-3. **Locality / caching** — working-set fit vs RAM, cache warmth, connection path, OSM node cache, …
-4. **Batch / operation size** — range length, MULTI / `-Dmultiplier`, read-ahead KB, I/O combine size, …
-5. **Durability** — `wal_level`, `fsync`, `synchronous_commit`, and related GUCs held in `test_settings`
+2. **Clients** — `tests.clients` (Isolation range)
+3. **Locality / caching** — working-set fit vs RAM, cache warmth, connection path, OSM node cache, … (Atomicity / access locality)
+4. **Batch / operation size** — range length, MULTI / `-Dmultiplier`, read-ahead KB, I/O combine size, … (Atomicity / commit and I/O batch)
+5. **Durability** — `wal_level`, `fsync`, `synchronous_commit`, and related GUCs held in `test_settings` (Durability + Consistency/WAL face)
 
-A **test set** holds configuration constant while one face of the space is explored. Every study maps only a chunk of the full space for the storage under test; the whole space is never exhaustively searched.
+A **test set** holds configuration constant while one face of the space is explored. Every study maps only a chunk of the full space for the storage under test; the whole space is never exhaustively searched. What people call “parameter tuning” is cutting these faces and looking for edges.
 
-**Exploration process (how grids are cut).** Slice a **2D face at medium spacing** (and often vary a third parameter slowly across faces). Review the grid for **hotspots**, then turn up detail only there. When the interesting cells sit on the **edge of the grid**, expand that edge in the review phase rather than densifying the whole face. That is the process that found the NVIDIA CPU peak and the select-pages / select-range peak; Court's select-range MULTI edge is the same feedback pattern. OS / GUC knobs that are swept rarely (governor, read-ahead, trim, coalescing) stay in the set name or in `tests.multi` when the value is a multiplier; they are not worth full database wiring.
+**Exploration process (how grids are cut).** Slice a **2D face at medium spacing** (and often vary a third parameter slowly across faces). Review the grid for **hotspots**, then turn up detail only there. When the interesting cells sit on the **edge of the grid**, expand that edge in the review phase rather than densifying the whole face. That is the process that found the NVIDIA CPU peak and the select-pages / select-range peak; Court's select-range MULTI edge is the same feedback pattern. OS / GUC knobs that are swept rarely (governor, read-ahead, trim, coalescing) stay in the set name or in `tests.multi` when the value is a multiplier; they are not worth full database wiring. Presentation today: `\crosstabview` / gnuplot crosstabs (heat maps optional — color for readers who do not light up peaks on a number grid).
 
-- [ ] **Parameter space and pivots** — test set as comparison slice; default 2D face (client × scale) in `webreport`; SQL `GROUP BY` as manual pivot around one axis; ranges/partitions across a dimension; medium-spacing → hotspot densify → edge expand
-  - Existing: `docs/intro.md` (client × scale only); `limited_webreport`, `reports/compromise_params.sql`; implementation direction in [goals.md](goals.md) § Parameter-space explorer; living example in [seq-scan-reads.md](seq-scan-reads.md)
+- [ ] **5D OLTP storage space (write-up)** — name the cube; ACID→ranges origin; test set as held axes; 2D face as the unit of work; medium → hotspot → edge; crosstab as today’s artifact; point at face browser in [goals.md](goals.md)
+  - Existing: `docs/intro.md` (client × scale only); `limited_webreport`, `reports/compromise_params.sql`, reports `\crosstabview`; living example in [seq-scan-reads.md](seq-scan-reads.md)
   - Future home: section under Results internals or extension of intro/results (not `docs/benchmark-space.md` until warranted)
-  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes (power, WAL rates, …); verbal five dimensions above
+  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes (power, WAL rates, …); verbal five dimensions above; note analytics = other spaces
 
 ### Basic log format
 

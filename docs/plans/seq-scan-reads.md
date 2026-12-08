@@ -18,8 +18,9 @@ Find how fast PostgreSQL can drive sequential heap reads on a given host, and wh
 
 | Host | CPU | Notes |
 |------|-----|--------|
-| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array (expander card; fury1 suspect). **Next:** abbreviated Court-transfer sweep (below). |
+| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array (expander card; fury1 suspect). Abbreviated Court-transfer set **165** done (same shape; gather 16 overshoots on 14 cores). |
 | **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Reference CBC + read-ahead + worker/gather exploration; peak ~11.3 GB/s (~80% of ~14 theoretical). |
+| **siren** | x86 (9600X; 9950X later) | Hands-on review host. CBC 400 GB PG19 **tuned** set **124** (12 workers / gather 16): selectr ~11.7 GB/s, CLUSTER total ~12.5 GB/s. **Next:** version comparison matrix (below). |
 
 ## Workload progression
 
@@ -76,20 +77,39 @@ Court set 45 (`io_combine_limit` 16–128 at 8kB units, max raised to 1MB): **de
 
 Rare OS settings (governor, trim, coalescing) stay in the **set name** — not worth DB capture. `pgbent_tune info` lands the live disk/CPU snapshot in `pg_settings.txt` via `benchwarmer`.
 
-## Twilight abbreviated sweep (next)
+## Twilight abbreviated sweep
 
-Court already mapped the faces in detail. Twilight gets a **confirmation transfer**, not a second full densify — room heat and Fury-array quirks argue for fewer cells. Expectation: knobs that moved Court will beat stock here; magnet negatives and edge overshoots probably stay flat or hurt.
+Court-transfer confirmation on x86/Fury — **done** (set **165**). Same cliff/plateau as Court; best `io_max_workers≈12`; gather **16** overshoots (14 cores). Mapping peaks ~10.5 GB/s; warm repeats softer. XL default **8** still fine as the conservative pick.
 
-Hold CBC `selectr`, 1 client, RA **2048**, EIC/combine at stock **16**, `io_method=worker`, governor/trim/coalescing as on Court. Skip t02 except as free opportunistic noise.
+## Siren version comparison (next)
 
-| Step | Cells | Why |
-|------|-------|-----|
-| 1. `io_workers` medium | **3, 6, 8, 12, 16** (gather left at stock 8) | Confirm the 3→6 cliff and 8–16 plateau on x86/Fury |
-| 2. gather @ best iow | At the step-1 winner (or **12** if flat): gather **8, 12, 16** | Interdependence check only — no (20,20), no 8-point densify |
-| 3. optional one-shots | Stock EIC vs one high EIC; worker vs one `io_uring` cell | Negatives on record if cheap; do not densify |
-| Skip | Full RA ladder, combine grid, clients>1, (20,20), warm-cache repeats | Court already showed these; drop_caches only if a cell looks suspiciously fast/slow vs NVMe |
+Build a **major-version map** of CBC on one PCIe 5.0 box (9600X for now; 9950X later). Full CBC pipeline @ **400 GB**, same OS face (RA **2048**, `pgbent_tune`, coalescing off, trim). Score the usual stage peaks (especially `selectr` and `CLUSTER` total).
 
-Stop when step 1–2 show the same shape as Court (cliff then plateau). Score peak/avg `*_rMB/s` (Fury device name may not be `nvme0n1`). Update this plan + XL class map only if Twilight wants a different sized default than **8**.
+**This matrix is one durability face:** high durability + **`replica`** (as in set 124). The hypercube shows up again if you take it seriously — each version×worker cell *should* also be crossed with the **four OSM durability faces** (and CBC is only the seq-scan/mark half of that diligence). Do not expand the immediate grid into that full product; finish this replica/high-durability version map first, then decide which OSM faces are worth repeating per major.
+
+| Cell | Version | Workers / gather | Status |
+|------|---------|------------------|--------|
+| A | **PG19 tuned** | `io_max_workers=12`, `io_min_workers=6` (or lab equivalent), `max_parallel_workers_per_gather=16`, `max_parallel_workers` high enough | **Done** — set **124** |
+| B | **PG19 stock workers** | leave `io_max_workers` / `io_min_workers` at package defaults; gather at stock **8** | todo |
+| C | **PG18 tuned** | backport of the PG19 worker sizing onto PG18’s `io_workers` (+ gather **16**) | todo — needed for CBC-per-version graph |
+| D | **PG18 stock workers** | `io_workers=3` (package default), gather stock **8** | todo — needed for CBC-per-version graph |
+| E | **PG17** | no AIO worker pool — stock parallel GUCs only | todo (pre-AIO baseline) |
+
+**Why this matrix:** A vs B isolates “did we need to size the PG19 pool?”; C/D finish the **CBC-per-version graph** (stock **3** vs backported tune on PG18) — run them on siren, then stop digging PG18. PG18’s single `io_workers` vs PG19’s min/max split is an oddball; **prune further PG18 plans** (no more Court-style faces on 18). Future knob sweeps target **PG19 only**. E is the pre-AIO baseline. Hold this durability face fixed so the version/worker cut stays clean.
+
+Hands-on on **siren** (review host). Do not densify; one clean CBC set per cell is enough unless a pair looks like noise.
+
+### After the version map: champion host → filesystem face
+
+Follow version×worker (and hardware upgrades) until the **highest-throughput Linux system** is identified — likely **siren + SK51 + 9950X** until a larger pending server lands. That champion is the right edge for **filesystem** diligence (not fio): people otherwise pick FS from simple tests.
+
+Minimum FS comparison on that host — **three scores** per filesystem:
+
+1. **CBC** (seq-scan / mixed-stage mark — full pipeline or the calibrated big-number stages)
+2. **OSM most durability overhead** (strictest sync face)
+3. **OSM least durability overhead** (fastest write face)
+
+That is a deliberate thin cut of the durability axis (two OSM faces, not all four) layered on the already-tuned version/worker/hardware point — another face of the hypercube, not a new infinite grid. Expand to the other OSM faces only if two filesystems tie or disagree on the thin cut.
 
 ## Method notes
 

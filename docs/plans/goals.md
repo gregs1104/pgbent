@@ -22,12 +22,13 @@ Directional ambitions for pgbent—not near-term implementation tasks ([plotting
 
 Product and tooling directions beyond current gnuplot/SQL reporting.
 
-- [ ] **Parameter-space explorer** — post-gnuplot UI to navigate the five-dimensional benchmark space (client, scale, script, read/write blend, locality): pick a **pivot axis**, fix filters on the others, show ranges/partitions/spectrum on the remaining face(s). Replaces ad-hoc `GROUP BY` in reports and static gnuplot crosstabs.
-  - v1 likely: pivot axis + filters + metric (TPS, P90 latency)—not literal 5D rotation
-  - Related: [TPS / metric heat map](#features) (2D face), [Confidence UI](#confidence-ui) (bands per cell), [plotting.md](plotting.md) (successor to `webreport`), overlay builder in [documentation.md](documentation.md), `explorer/submission-explore.py` (partial browse UI)
-  - Concept write-up: [documentation.md](documentation.md) § Benchmark parameter space
-- [ ] **TPS / metric heat map** — client × scale (or time × metric) grid colored by throughput or a chosen metric; quick visual scan of where a configuration wins or loses
-  - Existing: gnuplot crosstabs in `plots/`; `reports/compare.py`, `reports/bars.py` (not heat maps)
+- [ ] **OLTP storage-space face browser** — UI (and docs) for the **5D OLTP storage space** (size, clients, locality, batch/operation size, durability — ACID ranges plus scale). The space is near-infinite; nobody maps the hypercube. The useful job is **cutting a 2D face**: hold the other axes in the **test set** (or filters), show the grid, find edges. Early 3D plots of set results did not work; `\crosstabview` tables are the working artifact today (a heat map without paint — peaks light up on visual scan).
+  - **v1:** choose two free axes + metric (TPS, P90, GB/s, …); lock the rest; render a crosstab and optional color heat map. Same operation as today’s `GROUP BY` / `\crosstabview` / `webreport` client×scale face — just explicit about what is held constant.
+  - **Not v1:** literal 5D (or 3D) rotation of the cube.
+  - **Exploration habit the UI should support:** medium spacing → hotspot densify → expand when the interesting cell sits on the edge (see living studies).
+  - Related: [TPS / metric heat map](#features), [Confidence UI](#confidence-ui), [plotting.md](plotting.md), `explorer/submission-explore.py`, [documentation.md](documentation.md) § Benchmark parameter space, [seq-scan-reads.md](seq-scan-reads.md)
+- [ ] **TPS / metric heat map** — paint a 2D face (default client × scale) so peaks are obvious without a trained scan of `\crosstabview` numbers
+  - Existing: `reports/*` `\crosstabview`; gnuplot crosstabs in `plots/`; `reports/compare.py`, `reports/bars.py` (not heat maps)
 - [ ] **Server-side Python for system info** — collect hardware/OS details as part of pgbent instead of shell-only probes (`dmirow`, inline benchwarmer capture)
   - Existing: `dmirow`, `server` table population from shell; `tests.server_cpu`, `server_mem_gb`, etc.
 - [ ] **`pgbent config` param changer** — CLI to read/write the workload `params` file instead of hand-editing or shell `echo >> params`
