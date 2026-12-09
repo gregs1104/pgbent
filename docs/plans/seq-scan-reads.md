@@ -120,6 +120,6 @@ That is a deliberate thin cut of the durability axis (two OSM faces, not all fou
 ## Related code / docs
 
 - Workload: `wl/cbc`, `tests/cbc/cbc-t02-select-max.sql`, `tests/cbc/cbc-t03-selectr.sql`
-- Reports: `reports/cbc-best.sql` (PG19), `reports/cbc-best-pg18.sql`
+- Reports: `reports/cbc-best.sql`
 - OS helpers: `util/pgbent_tune` (`info` + tune/trim), `util/pgbent_setra`
 - Workload docs: [cbc.md]({{ '/workloads/cbc/' | relative_url }})

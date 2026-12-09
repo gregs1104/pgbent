@@ -1,10 +1,10 @@
--- Top Complete Block Check (CBC) cells by peak disk throughput (PG19).
+-- Top Complete Block Check (CBC) cells by peak disk throughput.
 -- Two listings:
 -- highest total (read+write), then highest write — 20 rows each.
 --
--- Includes IO worker parameters for PG19:
---   io_method, io_max_workers, io_min_workers
--- For PG18's single io_workers knob use reports/cbc-best-pg18.sql.
+-- IO worker columns: io_method plus io_min_workers / io_max_workers.
+-- PG18's single io_workers value is coalesced into both min and max so
+-- one report covers every major.
 --
 -- Excludes indexed select (t06) and peaks under 100 MB/s so top-N stays meaningful.
 --
