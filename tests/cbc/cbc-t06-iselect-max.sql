@@ -1,1 +1,1 @@
-EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline) FROM settings_loop WHERE name='shared_buffers';
+EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline) FROM cbc_data WHERE name='shared_buffers';

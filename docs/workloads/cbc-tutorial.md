@@ -32,10 +32,10 @@ For this browser based tutorial 1/10 (0.1) of a GB gives a tolerable workout wai
 \timing
 \set SIZEGB 0.1
 SET track_io_timing=on;
-CREATE TABLE settings_loop AS SELECT gs.x AS seq,pgs.* FROM
+CREATE TABLE cbc_data AS SELECT gs.x AS seq,pgs.* FROM
   generate_series(0, :SIZEGB * 12500,1) gs(x)
   LEFT JOIN pg_settings pgs ON (true);
-SELECT pg_size_pretty(pg_relation_size('settings_loop')) AS "Size-Table";
+SELECT pg_size_pretty(pg_relation_size('cbc_data')) AS "Size-Table";
 ```
 
 Tutorial systems tested so far run this query at around 2% the speed of the heavily optimized bare metal test servers here, which create the table in about 300ms. For consistent results on a more serious benchmark, you'd need to execute database `checkpoint` and operating system `sync` commands to flush everything to disk after this.
@@ -47,7 +47,7 @@ After you add rows to the database, there is a period where you can abort that t
 We can force it to happen immediately and all at once instead. That speed is itself an interesting benchmark result, and getting it out of the way keeps the background work from impacting the next tests we run.
 
 ```sql
-VACUUM (FREEZE ON, ANALYZE ON, VERBOSE ON) settings_loop;
+VACUUM (FREEZE ON, ANALYZE ON, VERBOSE ON) cbc_data;
 ```
 
 The test servers here run this size in about 230ms, and the tutorial servers manage about 3% of that speed. If you design your database with small enough partitions, you can spot clean newly imported data like this in production, perhaps as an overnight job.
@@ -63,9 +63,9 @@ Since there are no indexes yet, running a query against this database forces a t
 
 ```sql
 EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline)
-  FROM settings_loop WHERE name='shared_buffers';
+  FROM cbc_data WHERE name='shared_buffers';
 EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline)
-  FROM settings_loop WHERE name='shared_buffers';
+  FROM cbc_data WHERE name='shared_buffers';
 ```
 
 On the Linux 7700X server, the whole data set moves into cache in 2.2ms and repeats all take 0.6ms. The Mac takes 3.5ms when the data is cold and repeats are also around 0.6ms. Interestingly on Mac repeats can slowly speed up if done together quickly enough. The effect is most obvious on larger queries than the 0.1GB sample here.
@@ -74,7 +74,7 @@ To use more of the database features, here's how to pull 1% of the data out from
 
 ```sql
 EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline)
-  FROM settings_loop WHERE seq < :SIZEGB * 6250 LIMIT :SIZEGB * 125;
+  FROM cbc_data WHERE seq < :SIZEGB * 6250 LIMIT :SIZEGB * 125;
 ```
 
 Bare metal averages 23.5ms here; the tutorial server reaches about 0.8% of that speed.
@@ -84,7 +84,7 @@ Bare metal averages 23.5ms here; the tutorial server reaches about 0.8% of that 
 The settings name is the most useful key for the queries being run here. We can add an index on it:
 
 ```sql
-CREATE INDEX by_name ON settings_loop (name);
+CREATE INDEX by_name ON cbc_data (name);
 SELECT pg_size_pretty(pg_relation_size('by_name')) AS "Size-Index";
 ```
 
@@ -97,7 +97,7 @@ Unfortunately that index alone cannot help slim down the data read because the r
 What this table really needs is to be ordered by `name` instead of `seq`. PG allows that if you can afford the downtime of rewriting the entire table with the CLUSTER command.
 
 ```sql
-CLUSTER verbose settings_loop USING by_name;
+CLUSTER verbose cbc_data USING by_name;
 ```
 
 Here tweaked bare metal has Best/Average/Worst times of 354/562/772ms; the tutorial server maintains 2% of that.
@@ -110,9 +110,9 @@ With that done, we can finally see a quick query time.
 
 ```sql
 EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline) FROM
-  settings_loop WHERE name='shared_buffers';
+  cbc_data WHERE name='shared_buffers';
 EXPLAIN (ANALYZE ON, BUFFERS ON) SELECT max(sourceline) FROM
-  settings_loop WHERE name='shared_buffers';
+  cbc_data WHERE name='shared_buffers';
 ```
 
 All the test systems run this in a short period, with the 4 hardware systems taking 0.3ms at this size. This form of quick query is hard for the tutorial system to execute fast; it runs at only 0.4% of the test bare metal speed. It might be surprising that the tutorial was more competitive running bulk I/O (2–3%) than quick queries (0.4–0.8%), but that's what the results consistently show.

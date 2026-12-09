@@ -1,1 +1,1 @@
-CREATE INDEX by_name ON settings_loop (name);
+CREATE INDEX by_name ON cbc_data (name);

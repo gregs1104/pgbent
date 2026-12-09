@@ -51,6 +51,14 @@ CBC is also a tour of which parts of PostgreSQL use parallel workers. Regular qu
 
 Two practical consequences. Adding workers moves the pre-index `t02`, `t03` and `CREATE INDEX` results, and leaves the single-process stages alone; a worker sweep is only informative for those three. And when the I/O method is `worker`, reads are issued by the I/O worker processes on behalf of the backend, so a per-process view shows the parallel workers with almost no disk read while the I/O workers carry the traffic. The system-level `iostat` trace is the right place to read throughput.
 
+## Enough mix to check a tune
+
+The usual small set — `pgbench` SELECT plus the built-in TPC-B-like mix — is easy to overtune. A knob that wins one of those two throws the rest of the system off, and the pair will not say so, because both statements are the same narrow shape. The failure mode is fragility: the tune looks best on the statements you scored and breaks on the ones you did not. CBC is finally doing the job it was built for here. The pipeline is short enough to run **by itself**, with no other benchmark, and still say whether a basic tune is working.
+
+The check is not one peak. `selectr` and `CLUSTER` are the headline rates, and `VACUUM (FREEZE)` plus a `pgbench` database build time sit next to them. Those stages do not want the same thing. A worker/gather pair that lifts `CLUSTER` can leave the scan flat or slower; a durability change that looks like a write win on `VACUUM` is a different face, not a faster machine. Overfitting one stage shows up as a loss on another, which a one-query synthetic never reports.
+
+The AIO worker path is the live example: on a durable PCIe 5.0 matrix it raises CLUSTER (write / read-write mix) and drops `selectr` at max disk throughput. That scan regression is rare outside a bare-metal NVMe lab. Accepting the tradeoff is fine; scoring only the stage that went up is not.
+
 **Do not confuse post-index `t02` with the seq-scan mark.** The `t02` script is always `SELECT max(sourceline) … WHERE name='shared_buffers'`. Before `by_name` exists that is a sequential heap scan. After `CREATE INDEX` / `CLUSTER`, the planner switches to a bitmap index scan plus bitmap heap scan — near-zero sustained disk in the Court read-ahead sweep, and no read-ahead story. Re-running `t02` on the finished CBC table is still cheap and useful as **opportunistic regression coverage of bitmap scans** (a slowdown bug there would likely show up), but it is **not calibrated** as a mark and has not yet caught a real problem. Seq-scan / storage-throughput work uses **`t03` (`selectr`)** and the **pre-index** `t02` from the reference pipeline. `t06` remains the intentional indexed-lookup / client-ladder face.
 
 ### First measurements: twilight, PG19
@@ -136,7 +144,7 @@ Here's a manual run of the benchmark steps using `pgbench` to monitor each step:
 
 ```bash
 createdb cbc
-psql -d cbc -c "DROP TABLE settings_loop"
+psql -d cbc -c "DROP TABLE cbc_data"
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t00-ctas.sql cbc
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t01-vacuum.sql cbc
 pgbench -n -t 1 -c 1 -s 20 -f tests/cbc/cbc-t02-select-max.sql cbc
@@ -166,7 +174,9 @@ SETCLIENTS="10 16 20 24" ./wl/cbc 384          # client ladder for the indexed s
 SKIP_NEWSET=1 ./wl/cbc 384                     # append to the current set
 ```
 
-The driver keeps the step order exactly as above, and follows the same conventions as the other farm workloads: it starts a new set (`SKIP_NEWSET=1` appends), writes fresh `params` for every step, and posts one `util/notify-done` message when the whole series finishes (`SKIP_NOTIFY=1` suppresses it). If `CREATE TABLE AS`, `VACUUM`, `CREATE INDEX` or `CLUSTER` fails, the later steps are skipped, since they need that table. A failed select cell is counted and the series continues. The unindexed selects (`t02`, `t03`) run at `SCANCLIENTS` (default 1): extra clients do not scale on a sequential scan of one large table, so only one is useful. The client count matters for the indexed select `t06`, which simulates a tuned client workload reading from a table optimized for that read. `SETCLIENTS` (default `1 2 4 8 16 32`) sets that ladder; use the host's real scheduling points instead of powers of two where that matters, such as 10/16/20/24 on a 20-core system. `RUNTIME` (default 120 seconds) applies to every timed cell.
+The driver keeps the step order exactly as above, and follows the same conventions as the other farm workloads: it starts a new set (`SKIP_NEWSET=1` appends), writes fresh `params` for every step, and posts one `util/notify-done` message when the whole series finishes (`SKIP_NOTIFY=1` suppresses it). It always uses a dedicated `cbc` database (created if missing, with `pg_buffercache` and `pg_stat_statements` installed) so CBC and pgbench do not share one catalog and either side can be dropped without eating the other's disk. Override with `CBC_DB=othername` only when you need a second CBC instance on the same cluster. If `CREATE TABLE AS`, `VACUUM`, `CREATE INDEX` or `CLUSTER` fails, the later steps are skipped, since they need that table. A failed select cell is counted and the series continues. The unindexed selects (`t02`, `t03`) run at `SCANCLIENTS` (default 1): extra clients do not scale on a sequential scan of one large table, so only one is useful. The client count matters for the indexed select `t06`, which simulates a tuned client workload reading from a table optimized for that read. `SETCLIENTS` (default `1 2 4 8 16 32`) sets that ladder; use the host's real scheduling points instead of powers of two where that matters, such as 10/16/20/24 on a 20-core system. `RUNTIME` (default 120 seconds) applies to every timed cell.
+
+**Farm cleanup after this change.** Older CBC runs wrote a `settings_loop` table into the pgbench `TESTDB`. That mix is what made disk reclaim painful. After pulling this driver, reclaim space once by hand in the pgbench database (`DROP TABLE IF EXISTS settings_loop CASCADE;` — indexes and toast go with it), then treat CBC as its own database: `dropdb cbc` when a series is finished, `./wl/cbc …` creates it again next time. New runs build `cbc_data` inside `cbc`, not in `TESTDB`.
 
 `wl/cbc` runs with `SKIPINIT=1`. Without it, `benchwarmer` runs a `vacuum` and `checkpoint` after every step, which does VACUUM work before the `t01` step and re-warms or flushes the cache. That undoes the designed order, and the `psql` driver has no such cleanup either. Older CBC history (for example twilight set 92) was collected with `SKIPINIT=0`, and `SKIPINIT=0 ./wl/cbc` reproduces it.
 

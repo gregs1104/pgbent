@@ -1,1 +1,1 @@
-CLUSTER verbose settings_loop USING by_name;
+CLUSTER verbose cbc_data USING by_name;

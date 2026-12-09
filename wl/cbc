@@ -38,8 +38,9 @@
 #   RUNTIME     default 120 seconds per timed cell
 #   COOLDOWN    default 1 second between steps
 #   SKIPINIT    default 1
-#   CBC_DB      optional — run in this database (created if missing) instead of
-#               config's TESTDB, e.g. to keep CBC off a big pgbench dataset
+#   CBC_DB      default "cbc" — dedicated database (created if missing) with
+#               the standard collector extensions. Keeps CBC off TESTDB/pgbench
+#               so either side can be dropped without eating the other's disk.
 #   SKIP_NEWSET default 0 — set 1 to append to the current set
 #   SKIP_NOTIFY default 0 — set 1 to skip util/notify-done
 #   SKIP_TUNE   default 0 — set 1 to skip the util/pgbent_tune first step
@@ -65,6 +66,7 @@ SCANCLIENTS="${SCANCLIENTS:-1}"
 RUNTIME="${RUNTIME:-120}"
 COOLDOWN="${COOLDOWN:-1}"
 SKIPINIT="${SKIPINIT:-1}"
+CBC_DB="${CBC_DB:-cbc}"
 
 if ! [[ "$SIZEGB" =~ ^[1-9][0-9]*$ ]]; then
   echo "wl/cbc: size must be a whole number of GB >= 1, got '$SIZEGB'" >&2
@@ -83,7 +85,7 @@ write_params() {
     echo "SCALE=$SIZEGB"
     echo "SCRIPT=$script"
     echo "SKIPINIT=$SKIPINIT"
-    [ -n "${CBC_DB:-}" ] && echo "TESTDB=$CBC_DB"
+    echo "TESTDB=$CBC_DB"
     if [ "$mode" = "once" ]; then
       echo 'RUNTIME=""'
       echo "TOTTRANS=1"
@@ -150,27 +152,26 @@ else
   TUNE_NOTE="pgbent_tune"
 fi
 
-# Prepare the database. config is sourced in a subshell so its SETCLIENTS/RUNTIME
-# defaults do not override ours. CBC_DB is created if missing; either way the
-# extensions benchwarmer's collectors expect in every pgbent run are installed.
+# Prepare the dedicated CBC database. config is sourced in a subshell so its
+# SETCLIENTS/RUNTIME defaults do not override ours. Create CBC_DB if missing
+# and install the extensions benchwarmer's collectors expect.
 (
   . ./config
-  DB="${CBC_DB:-$TESTDB}"
   PSQL="psql -X -h $TESTHOST -U $TESTUSER -p $TESTPORT"
-  if [ -n "${CBC_DB:-}" ] \
-     && ! $PSQL -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$CBC_DB'" | grep -q 1; then
+  if ! $PSQL -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$CBC_DB'" | grep -q 1; then
+    echo "creating database $CBC_DB"
     $PSQL -d postgres -c "CREATE DATABASE \"$CBC_DB\"" || exit 1
   fi
-  $PSQL -d "$DB" -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" \
+  $PSQL -d "$CBC_DB" -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" \
         -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" || exit 1
-) || { echo "wl/cbc: could not prepare database" >&2; exit 1; }
+) || { echo "wl/cbc: could not prepare database $CBC_DB" >&2; exit 1; }
 
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
   ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS}, indexed clients ${SETCLIENTS} — ${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
 fi
 
-echo "=== CBC ${SIZEGB}GB ==="
-echo "SCANCLIENTS=$SCANCLIENTS SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT${CBC_DB:+ CBC_DB=$CBC_DB}"
+echo "=== CBC ${SIZEGB}GB (database $CBC_DB) ==="
+echo "SCANCLIENTS=$SCANCLIENTS SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT CBC_DB=$CBC_DB"
 
 # Build the table. Each of these depends on the one before it.
 step cbc/cbc-t00-ctas   once 1 || fail_pipeline cbc-t00-ctas
