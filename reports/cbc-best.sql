@@ -1,11 +1,12 @@
--- Top Complete Block Check (CBC) cells by peak disk throughput. Two listings:
+-- Top Complete Block Check (CBC) cells by peak disk throughput (PG19).
+-- Two listings:
 -- highest total (read+write), then highest write — 20 rows each.
--- Excludes indexed select (t06) and peaks under 100 MB/s so top-N stays meaningful.
 --
--- Note: this legacy report does not include IO-worker knob columns (the PG18
--- `io_workers` vs PG19 `io_min_workers`/`io_max_workers` split). Use:
---   reports/cbc-best-pg18.sql
---   reports/cbc-best-pg19.sql
+-- Includes IO worker parameters for PG19:
+--   io_method, io_max_workers, io_min_workers
+-- For PG18's single io_workers knob use reports/cbc-best-pg18.sql.
+--
+-- Excludes indexed select (t06) and peaks under 100 MB/s so top-N stays meaningful.
 --
 -- Per second, each disk device contributes read + write MB/s (Linux
 -- <dev>_rMB/s + <dev>_wMB/s; Mac iostat's single combined disk0_MB/s). The cell
@@ -41,9 +42,11 @@ WITH dev_sec AS (
     ON d.server = t.server
    AND d.test = t.test
   WHERE t.script LIKE 'cbc%'
+    AND t.server_version ~* 'PostgreSQL 19\.'
     AND (d.metric LIKE '%\_rMB/s' OR d.metric LIKE '%\_wMB/s' OR d.metric = 'disk0_MB/s')
-  GROUP BY t.server, t.set, t.test, t.scale, t.script, t.clients,
-           ver, d.collected, regexp_replace(d.metric, '_[rw]MB/s$', '')
+  GROUP BY
+    t.server, t.set, t.test, t.scale, t.script, t.clients, ver, d.collected,
+    regexp_replace(d.metric, '_[rw]MB/s$', '')
 ),
 per_test AS (
   SELECT
@@ -63,14 +66,16 @@ power AS (
     ON d.server = t.server
    AND d.test = t.test
   WHERE t.script LIKE 'cbc%'
+    AND t.server_version ~* 'PostgreSQL 19\.'
     AND d.metric = 'PkgWatt'
   GROUP BY t.server, t.test
 ),
 best_dev AS (
   SELECT DISTINCT ON (server, test) server, test, dev
   FROM (
-    SELECT server, test, dev,
-           max(coalesce(combined, coalesce(r, 0) + coalesce(w, 0))) AS pk
+    SELECT
+      server, test, dev,
+      max(coalesce(combined, coalesce(r, 0) + coalesce(w, 0))) AS pk
     FROM dev_sec
     GROUP BY server, test, dev
   ) x
@@ -94,15 +99,25 @@ cfg AS (
     max(CASE WHEN s.name = 'wal_level' THEN s.setting END) AS wal_level,
     max(CASE WHEN s.name = 'fsync' THEN s.setting END) AS fsync,
     max(CASE WHEN s.name = 'max_parallel_workers_per_gather' THEN s.setting END) AS w_p_g,
-    max(CASE WHEN s.name = 'max_parallel_maintenance_workers' THEN s.setting END) AS p_m_w
+    max(CASE WHEN s.name = 'max_parallel_maintenance_workers' THEN s.setting END) AS p_m_w,
+    max(CASE WHEN s.name = 'io_method' THEN s.setting END) AS io_method,
+    CAST(max(CASE WHEN s.name = 'io_max_workers' THEN s.numeric_value END) AS int) AS io_max_workers,
+    CAST(max(CASE WHEN s.name = 'io_min_workers' THEN s.numeric_value END) AS int) AS io_min_workers
   FROM tests t
   JOIN test_settings s
     ON s.server = t.server
    AND s.test = t.test
   WHERE t.script LIKE 'cbc%'
-    AND s.name IN ('wal_level', 'fsync',
-                   'max_parallel_workers_per_gather',
-                   'max_parallel_maintenance_workers')
+    AND t.server_version ~* 'PostgreSQL 19\.'
+    AND s.name IN (
+      'wal_level',
+      'fsync',
+      'max_parallel_workers_per_gather',
+      'max_parallel_maintenance_workers',
+      'io_method',
+      'io_max_workers',
+      'io_min_workers'
+    )
   GROUP BY t.server, t.test
 ),
 ranked AS (
@@ -111,6 +126,7 @@ ranked AS (
     pw.peak_watts,
     u.busy_pct, u.sys_pct, u.aqu_sz,
     c.wal_level, c.fsync, c.w_p_g, c.p_m_w,
+    c.io_method, c.io_max_workers, c.io_min_workers,
     row_number() OVER (
       ORDER BY p.max_total_mbps DESC, p.set DESC, p.test DESC
     ) AS by_total,
@@ -142,7 +158,8 @@ SELECT
   round(max_total_mbps) AS max_total_mbps,
   round(peak_watts)     AS peak_watts,
   busy_pct, sys_pct, aqu_sz,
-  wal_level, fsync, w_p_g, p_m_w
+  wal_level, fsync, w_p_g, p_m_w,
+  io_method, io_max_workers, io_min_workers
 FROM cbc_best
 WHERE by_total <= 20
 ORDER BY by_total;
@@ -155,7 +172,8 @@ SELECT
   round(max_total_mbps) AS max_total_mbps,
   round(peak_watts)     AS peak_watts,
   busy_pct, sys_pct, aqu_sz,
-  wal_level, fsync, w_p_g, p_m_w
+  wal_level, fsync, w_p_g, p_m_w,
+  io_method, io_max_workers, io_min_workers
 FROM cbc_best
 WHERE by_write <= 20
 ORDER BY by_write;

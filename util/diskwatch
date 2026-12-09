@@ -15,8 +15,14 @@ Usage:
 
 Example line (from an iostat frame)::
 
-  Device    r/s  rMB/s    w/s   wMB/s  totMB/s aqu-sz  %util  %user  %nice %system %iowait  %steal  %idle
-  nvme0n1  8653   1081  10536    1317     2398 483.69 100.00 13.17   0.00    3.50   39.83    0.00   43.50
+  Device     r/s rMB/s   w/s wMB/s totMB    aqu %util  %user   %sys  %wait  %idle
+  nvme0n1   8653  1081 10536  1317  2398 483.69 100.0  13.17   3.50  39.83  43.50
+
+Aimed at ≤80 columns (%util one decimal / width 5; other %-fields
+width 6 so 100.00 still aligns — one spare column for later).
+%nice / %steal omitted (always zero on bare metal; a live terminal on
+the box is rarely a VM where steal matters). Short labels: totMB, aqu,
+%sys, %wait.
 """
 
 from __future__ import annotations
@@ -29,10 +35,10 @@ import sys
 
 
 # Device left-aligned; numeric columns right-aligned. Header uses the same FMT.
+# Kept ≤80 cols: drop %nice/%steal, shorten totMB/aqu/%sys/%wait.
 FMT = (
-    "{dev:<8} {rs:>6} {rmb:>6} {ws:>6} {wmb:>6} {tot:>7} "
-    "{aqu:>6} {util:>6} {user:>6} {nice:>6} {system:>7} "
-    "{iowait:>7} {steal:>7} {idle:>6}"
+    "{dev:<8} {rs:>5} {rmb:>5} {ws:>5} {wmb:>5} {tot:>5} "
+    "{aqu:>6} {util:>5} {user:>6} {system:>6} {iowait:>6} {idle:>6}"
 )
 HEADER = FMT.format(
     dev="Device",
@@ -40,14 +46,12 @@ HEADER = FMT.format(
     rmb="rMB/s",
     ws="w/s",
     wmb="wMB/s",
-    tot="totMB/s",
-    aqu="aqu-sz",
+    tot="totMB",
+    aqu="aqu",
     util="%util",
     user="%user",
-    nice="%nice",
-    system="%system",
-    iowait="%iowait",
-    steal="%steal",
+    system="%sys",
+    iowait="%wait",
     idle="%idle",
 )
 
@@ -123,12 +127,10 @@ def device_row(
         wmb=fmt_num(get("wMB/s"), 0),
         tot=fmt_num(str(tot), 0),
         aqu=fmt_num(get("aqu-sz"), 2),
-        util=fmt_num(get("%util"), 2),
+        util=fmt_num(get("%util"), 1),
         user=fmt_num(cpu["%user"], 2),
-        nice=fmt_num(cpu["%nice"], 2),
         system=fmt_num(cpu["%system"], 2),
         iowait=fmt_num(cpu["%iowait"], 2),
-        steal=fmt_num(cpu["%steal"], 2),
         idle=fmt_num(cpu["%idle"], 2),
     )
     return tot, row
@@ -202,7 +204,8 @@ def main() -> int:
 
     def refresh_page() -> None:
         nonlocal page_data
-        page_data = max(1, term_rows() - 1)
+        # Header + one spare so a full scroll never lands with no header visible.
+        page_data = max(1, term_rows() - 2)
 
     def on_winch(_signum=None, _frame=None) -> None:
         refresh_page()

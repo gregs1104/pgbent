@@ -4,6 +4,7 @@
 --
 -- Includes IO worker parameters for PG18:
 --   io_method, io_workers
+-- PG19 (io_max_workers / io_min_workers) is reports/cbc-best.sql.
 --
 -- Excludes indexed select (t06) and peaks under 100 MB/s so top-N stays meaningful.
 --

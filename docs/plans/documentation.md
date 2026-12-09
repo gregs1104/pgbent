@@ -174,7 +174,7 @@ Published studies live under `docs/model/` today. New measured work that is stil
   - Scope: **x86 twilight** and **arm64 court** so far (DGX Spark); Darwin after Linux is understood
   - Early probes: **select-pages** / select-range read at good speed, but index-lookup overhead dominates too much of the path for a pure seq-scan study
   - Current face: CBC **`selectr` / `t02`–`t03`** (and related CBC scan stages) with medium-spacing cuts on batch size (read-ahead → `tests.multi`), then worker / I/O GUCs, densifying hotspots and expanding edges
-  - Existing: [seq-scan-reads.md](seq-scan-reads.md) (living study plan); `docs/workloads/cbc.md`; `reports/cbc-best-pg18.sql` and `reports/cbc-best-pg19.sql`; Court/twilight CBC sets
+  - Existing: [seq-scan-reads.md](seq-scan-reads.md) (living study plan); `docs/workloads/cbc.md`; `reports/cbc-best.sql` (PG19) and `reports/cbc-best-pg18.sql`; Court/twilight CBC sets
   - Future home: `docs/model/`-style measured write-up (or a workloads sibling), not a leaderboard row
 
 ## Suggested doc structure (when writing)
