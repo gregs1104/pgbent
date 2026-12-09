@@ -42,7 +42,6 @@ WITH dev_sec AS (
     ON d.server = t.server
    AND d.test = t.test
   WHERE t.script LIKE 'cbc%'
-    AND t.server_version ~* 'PostgreSQL 19\.'
     AND (d.metric LIKE '%\_rMB/s' OR d.metric LIKE '%\_wMB/s' OR d.metric = 'disk0_MB/s')
   GROUP BY
     t.server, t.set, t.test, t.scale, t.script, t.clients, ver, d.collected,
@@ -66,7 +65,6 @@ power AS (
     ON d.server = t.server
    AND d.test = t.test
   WHERE t.script LIKE 'cbc%'
-    AND t.server_version ~* 'PostgreSQL 19\.'
     AND d.metric = 'PkgWatt'
   GROUP BY t.server, t.test
 ),
@@ -101,6 +99,7 @@ cfg AS (
     max(CASE WHEN s.name = 'max_parallel_workers_per_gather' THEN s.setting END) AS w_p_g,
     max(CASE WHEN s.name = 'max_parallel_maintenance_workers' THEN s.setting END) AS p_m_w,
     max(CASE WHEN s.name = 'io_method' THEN s.setting END) AS io_method,
+    CAST(max(CASE WHEN s.name = 'io_workers' THEN s.numeric_value END) AS int) AS io_workers,
     CAST(max(CASE WHEN s.name = 'io_max_workers' THEN s.numeric_value END) AS int) AS io_max_workers,
     CAST(max(CASE WHEN s.name = 'io_min_workers' THEN s.numeric_value END) AS int) AS io_min_workers
   FROM tests t
@@ -108,13 +107,13 @@ cfg AS (
     ON s.server = t.server
    AND s.test = t.test
   WHERE t.script LIKE 'cbc%'
-    AND t.server_version ~* 'PostgreSQL 19\.'
     AND s.name IN (
       'wal_level',
       'fsync',
       'max_parallel_workers_per_gather',
       'max_parallel_maintenance_workers',
       'io_method',
+      'io_workers',
       'io_max_workers',
       'io_min_workers'
     )
@@ -126,7 +125,9 @@ ranked AS (
     pw.peak_watts,
     u.busy_pct, u.sys_pct, u.aqu_sz,
     c.wal_level, c.fsync, c.w_p_g, c.p_m_w,
-    c.io_method, c.io_max_workers, c.io_min_workers,
+    c.io_method,
+    coalesce(c.io_max_workers,c.io_workers) AS io_max_workers,
+    coalesce(c.io_min_workers,c.io_workers) AS io_min_workers,
     row_number() OVER (
       ORDER BY p.max_total_mbps DESC, p.set DESC, p.test DESC
     ) AS by_total,
@@ -159,7 +160,7 @@ SELECT
   round(peak_watts)     AS peak_watts,
   busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w,
-  io_method, io_max_workers, io_min_workers
+  io_method, io_min_workers, io_max_workers
 FROM cbc_best
 WHERE by_total <= 20
 ORDER BY by_total;
@@ -173,7 +174,7 @@ SELECT
   round(peak_watts)     AS peak_watts,
   busy_pct, sys_pct, aqu_sz,
   wal_level, fsync, w_p_g, p_m_w,
-  io_method, io_max_workers, io_min_workers
+  io_method, io_min_workers, io_max_workers
 FROM cbc_best
 WHERE by_write <= 20
 ORDER BY by_write;
