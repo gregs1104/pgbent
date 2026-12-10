@@ -1,0 +1,208 @@
+#!/bin/bash
+# CBC selectr-only worker → gather sweep (Court set 42/46 shape).
+#
+# Builds the CBC heap once (CTAS + VACUUM) unless SKIP_BUILD=1, then marches
+# io_workers (MULTI=workers, gather fixed at 8) and, at GATHER_AT workers,
+# marches max_parallel_workers_per_gather (MULTI=gather).
+#
+# Darwin I/O tier (brew LaunchAgent tier 1 vs pg_ctl tier 0) is NOT stored in
+# MULTI — put it in SET_NOTE / the set name. Caller switches how Postgres is
+# started between the two full sweeps.
+#
+# Usage (from pgbent root):
+#   SET_NOTE='Darwin tier 0 pg_ctl' ./wl/cbc-selectr-sweep 256
+#   SKIP_BUILD=1 SET_NOTE='Darwin tier 1 brew' ./wl/cbc-selectr-sweep 256
+#   SKIP_BUILD=1 SKIP_WORKERS=1 GATHER_AT=12 ./wl/cbc-selectr-sweep 256
+#
+# Env:
+#   SIZEGB       default 256 (or first argument)
+#   WORKERS      default "3 6 8 10 12 16 24 32"
+#   GATHERS      default "2 4 8 12 16"
+#   GATHER_AT    default: worker with highest disk peak after worker phase, else 12
+#   FIXED_GATHER default 8 — gather held here during the worker ladder
+#   RUNTIME      default 120
+#   CBC_DB       default cbc
+#   SKIPINIT     default 1
+#   SKIP_BUILD / SKIP_WORKERS / SKIP_GATHER / SKIP_NEWSET / SKIP_TUNE / SKIP_NOTIFY
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+SIZEGB="${1:-${SIZEGB:-256}}"
+WORKERS="${WORKERS:-3 6 8 10 12 16 24 32}"
+GATHERS="${GATHERS:-2 4 8 12 16}"
+FIXED_GATHER="${FIXED_GATHER:-8}"
+RUNTIME="${RUNTIME:-120}"
+CBC_DB="${CBC_DB:-cbc}"
+SKIPINIT="${SKIPINIT:-1}"
+COOLDOWN="${COOLDOWN:-1}"
+
+if ! [[ "$SIZEGB" =~ ^[1-9][0-9]*$ ]]; then
+  echo "wl/cbc-selectr-sweep: size must be whole GB >= 1, got '$SIZEGB'" >&2
+  exit 2
+fi
+
+ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
+
+if [ "$(uname -s)" = "Darwin" ]; then
+  export PATH="/opt/homebrew/opt/postgresql@18/bin:/opt/homebrew/bin:${PATH}"
+  SKIP_TUNE="${SKIP_TUNE:-1}"
+  PGDATA="${PGDATA:-/opt/homebrew/var/postgresql@18}"
+fi
+
+# shellcheck disable=SC1091
+. ./config
+PSQL="psql -X -h $TESTHOST -U $TESTUSER -p $TESTPORT"
+RESULTPSQL="psql -X -h ${RESULTHOST:-$TESTHOST} -U ${RESULTUSER:-$TESTUSER} -p ${RESULTPORT:-$TESTPORT} -d ${RESULTDB:-results}"
+SERVERNAME="${SERVERNAME:-$(hostname -s)}"
+
+reload_conf() {
+  if [ -n "${PGDATA:-}" ] && command -v pg_ctl >/dev/null 2>&1; then
+    pg_ctl -D "$PGDATA" reload >/dev/null || true
+  else
+    $PSQL -d postgres -c "SELECT pg_reload_conf();" >/dev/null
+  fi
+}
+
+set_gucs() {
+  local workers="$1" gather="$2"
+  local mpw=$((gather * 2))
+  if [ "$mpw" -lt 8 ]; then mpw=8; fi
+  $PSQL -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET io_workers = ${workers};" \
+        -c "ALTER SYSTEM SET max_parallel_workers_per_gather = ${gather};" \
+        -c "ALTER SYSTEM SET max_parallel_workers = ${mpw};"
+  reload_conf
+  sleep 1
+  echo "$(ts) io_workers=$($PSQL -d postgres -Atc 'SHOW io_workers') gather=$($PSQL -d postgres -Atc 'SHOW max_parallel_workers_per_gather')"
+}
+
+write_selectr_params() {
+  local multi="$1"
+  {
+    echo "SCALE=$SIZEGB"
+    echo "SCRIPT=cbc/cbc-t03-selectr"
+    echo "SKIPINIT=$SKIPINIT"
+    echo "TESTDB=$CBC_DB"
+    echo "RUNTIME=$RUNTIME"
+    echo "MULTI=$multi"
+  } > params
+}
+
+run_selectr() {
+  local multi="$1" label="$2"
+  write_selectr_params "$multi"
+  echo "$(ts) selectr $label MULTI=$multi"
+  ./benchwarmer 1
+  local rc=$?
+  sleep "$COOLDOWN"
+  return $rc
+}
+
+last_selectr_peak() {
+  $RESULTPSQL -Atc "
+    SELECT coalesce(round(max(d.value)), 0)
+    FROM tests t
+    JOIN test_metrics_data d ON d.server = t.server AND d.test = t.test
+    WHERE t.server = '$SERVERNAME'
+      AND t.script LIKE '%selectr%'
+      AND t.test = (SELECT max(test) FROM tests WHERE server = '$SERVERNAME')
+      AND (d.metric LIKE '%\_rMB/s' ESCAPE '\' OR d.metric = 'disk0_MB/s');
+  " 2>/dev/null || echo 0
+}
+
+# --- tune ---
+TUNE_NOTE="untuned"
+if [ "${SKIP_TUNE:-0}" = "1" ]; then
+  echo "$(ts) SKIP_TUNE=1"
+elif [ "$(uname -s)" = "Darwin" ]; then
+  echo "$(ts) Darwin: no pgbent_tune"
+  TUNE_NOTE="darwin"
+elif [ -x /usr/local/bin/pgbent_tune ]; then
+  if sudo -n /usr/local/bin/pgbent_tune; then TUNE_NOTE="pgbent_tune"; fi
+fi
+
+# --- CBC database ---
+if ! $PSQL -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$CBC_DB'" | grep -q 1; then
+  echo "$(ts) creating database $CBC_DB"
+  $PSQL -d postgres -c "CREATE DATABASE \"$CBC_DB\"" || exit 1
+fi
+$PSQL -d "$CBC_DB" -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" \
+      -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" || exit 1
+
+NOTE="${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
+if [ "${SKIP_NEWSET:-0}" != "1" ]; then
+  ./newset "CBC ${SIZEGB}GB selectr worker→gather sweep — ${NOTE}"
+fi
+
+FAILED=0
+
+# --- build ---
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  echo "$(ts) build CTAS + VACUUM @ ${SIZEGB}GB"
+  set_gucs 8 "$FIXED_GATHER"
+  {
+    echo "SCALE=$SIZEGB"
+    echo "SCRIPT=cbc/cbc-t00-ctas"
+    echo "SKIPINIT=$SKIPINIT"
+    echo "TESTDB=$CBC_DB"
+    echo 'RUNTIME=""'
+    echo "TOTTRANS=1"
+  } > params
+  ./benchwarmer 1 || { echo "CTAS failed" >&2; exit 1; }
+  {
+    echo "SCALE=$SIZEGB"
+    echo "SCRIPT=cbc/cbc-t01-vacuum"
+    echo "SKIPINIT=$SKIPINIT"
+    echo "TESTDB=$CBC_DB"
+    echo 'RUNTIME=""'
+    echo "TOTTRANS=1"
+  } > params
+  ./benchwarmer 1 || { echo "VACUUM failed" >&2; exit 1; }
+fi
+
+# --- workers ---
+GATHER_AT="${GATHER_AT:-}"
+if [ "${SKIP_WORKERS:-0}" != "1" ]; then
+  echo "=== io_workers sweep: $WORKERS (gather=$FIXED_GATHER) ==="
+  BEST_W=12
+  BEST_PEAK=0
+  for w in $WORKERS; do
+    set_gucs "$w" "$FIXED_GATHER"
+    if run_selectr "$w" "io_workers=$w"; then
+      peak=$(last_selectr_peak)
+      echo "$(ts) peak_MBps=$peak at io_workers=$w"
+      if [ "${peak:-0}" -gt "$BEST_PEAK" ] 2>/dev/null; then
+        BEST_PEAK=$peak
+        BEST_W=$w
+      fi
+    else
+      FAILED=$((FAILED + 1))
+    fi
+  done
+  if [ -z "$GATHER_AT" ]; then
+    GATHER_AT=$BEST_W
+  fi
+  echo "$(ts) worker-phase best io_workers=$BEST_W peak=$BEST_PEAK → GATHER_AT=$GATHER_AT"
+else
+  GATHER_AT="${GATHER_AT:-12}"
+fi
+
+# --- gather ---
+if [ "${SKIP_GATHER:-0}" != "1" ]; then
+  echo "=== gather sweep at io_workers=$GATHER_AT: $GATHERS ==="
+  for g in $GATHERS; do
+    set_gucs "$GATHER_AT" "$g"
+    run_selectr "$g" "gather=$g iow=$GATHER_AT" || FAILED=$((FAILED + 1))
+  done
+fi
+
+./webreport 2>/dev/null || true
+echo "$(ts) cbc-selectr-sweep done failures=$FAILED"
+if [ "${SKIP_NOTIFY:-0}" != "1" ]; then
+  if [ "$FAILED" -eq 0 ]; then
+    util/notify-done done "CBC selectr sweep ${SIZEGB}GB done (${NOTE})"
+  else
+    util/notify-done failed "CBC selectr sweep ${SIZEGB}GB failures=$FAILED"
+  fi
+fi
+exit "$FAILED"
