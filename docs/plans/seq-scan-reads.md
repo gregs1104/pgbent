@@ -18,7 +18,7 @@ Find how fast PostgreSQL can drive sequential heap reads on a given host, and wh
 
 | Host | CPU | Notes |
 |------|-----|--------|
-| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array (expander card; fury1 suspect). Tuned full CBC set **166** (iomax 12 / iomin 6 / gather 8, scale 400, `replica`/`fsync=on`, **/fury1**): selectr **10.8** GB/s, CLUSTER **10.0** GB/s. PG17 pre-AIO set **167** (gather 8 / maint 2, **/fury0**): selectr **13.1**, CLUSTER **9.8**. |
+| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array. Tuned PG19 set **166** (**/fury1**): selectr **10.5**, CLUSTER **9.8** — **suspect** (frag after long sweep; revisit after trim). PG17 pre-AIO **167** (**/fury0**): selectr **12.8**, CLUSTER **9.3**. PG18 stock **168** (3/8): selectr **9.8**, CLUSTER **10.2** — already above **166** on CLUSTER. |
 | **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Tuned PG18 set **55** (`io_workers=12`, gather 16): selectr **10.9**, CLUSTER **11.2**. PG16 pre-AIO set **56** (gather 8 / maint 2): selectr **10.9**, CLUSTER **8.7**. Stock set **40** was 10.5 / 10.9. |
 | **siren** | x86 (9600X; 9950X later) | Hands-on review host. PG19 tuned set **124**: selectr ~11.9 GB/s, CLUSTER **12.5**. Replica version map is done, including PG17 set **130**: selectr **13.8**, CLUSTER **8.4**. **Next:** filesystem face on the champion host. |
 
@@ -27,7 +27,7 @@ Find how fast PostgreSQL can drive sequential heap reads on a given host, and wh
 1. **select-pages / select-range** — early probes. Reads can land at good speed, but the **index lookup stage** adds enough overhead that the path is the wrong instrument for a pure seq-scan study.
 2. **CBC `selectr` / `t02`–`t03`** — current face. Parallel sequential scans on a heap sized ~2–4× RAM; designed to evade caching. These are the **big-number** stages (peak GB/s). Other CBC stages (CTAS, VACUUM FREEZE, CREATE INDEX, CLUSTER, indexed select) stay in the reference run for context; read-ahead and worker grids cut on the scan stages only.
 
-CBC replaces select-pages for this role: one workload that both validates storage throughput and tours which PostgreSQL paths use parallel workers.
+CBC replaces select-pages for this role: one workload that both validates storage throughput and tours which PostgreSQL paths use parallel workers. **The CBC protocol itself is finished** (order, sizing, durable chart face, single-client iselect proof). Remaining work here is host/version/tier cells on that fixed pipeline — not more redesign of the check.
 
 ## Grid cuts (this study)
 
@@ -61,7 +61,7 @@ The class row is a **generic** size for any box in that RAM/CPU band. It is not 
 
 **PG18 vs PG17:** earlier tuning hoped a sized AIO pool was the missing piece that kept PG18 from outscoring PG17 on this scan. Siren set **130** says otherwise for the seq-scan mark: PG17 with no worker pool posts selectr **13.8**, above PG18 stock **11.4** and PG18 tuned **9.5**. The pool's measured win on this box is CLUSTER (PG17 **8.4** vs PG19 tuned **12.5**), not the heap scan. **PG19** splits the knob into `io_min_workers` / `io_max_workers`: where PG18 would set a value, that becomes the max (or is omitted when stock max is already that number); min is half the sized max when above the stock floor (medium–xl → min 4, omit max).
 
-**Scoring whether AIO worked / what to graph:** Ver/W/G charts from `submission` (`reports/cbc-vwg.py`) are the finished **I/O-worker trade-off map** on court / siren / twilight. They show the lab hitting the **drive upper limit** on synthetic seq scan (pre-AIO selectr near **14 GB/s** — siren **13.8**, twilight **13.1** — then dropping under the AIO worker path). Changes since then are **positive on the more important workloads** (VACUUM / CLUSTER and the write / R+W faces), even though they detune that synthetic scan case where the whole server is allowed to push a PCIe 5.0 SSD. There are far more hard, slow VACUUM and CLUSTER cases in the wild than ones that touch SSD read max — so the scan cliff is measured and stated, not the thing to optimize for. Use a **high-score** presentation: representative peak cells only; leave out low scores that look unrepresentative or cross-disk noise (e.g. siren **18/12/16**). Do not publish an AIO “win” from CLUSTER or OSM alone, and do not call the scan drop a mystery after CBC already measured it.
+**Scoring whether AIO worked / what to graph:** Ver/W/G charts from `submission` (`reports/cbc-vwg.py`) are the finished **I/O-worker trade-off map** on court / siren / twilight. They show the lab hitting the **drive upper limit** on synthetic seq scan (pre-AIO selectr near **14 GB/s** — siren **13.8**, twilight **13.1** — then dropping under the AIO worker path). Changes since then are **positive on the more important workloads** (VACUUM / CLUSTER and the write / R+W faces), even though they detune that synthetic scan case where the whole server is allowed to push a PCIe 5.0 SSD. There are far more hard, slow VACUUM and CLUSTER cases in the wild than ones that touch SSD read max — so the scan cliff is measured and stated, not the thing to optimize for. Use a **high-score** presentation: representative peak cells only; leave out low scores that look unrepresentative or cross-disk noise (e.g. siren **18/12/16** — dropped from the published Ver/W/G cut). Do not publish an AIO “win” from CLUSTER or OSM alone, and do not call the scan drop a mystery after CBC already measured it. **Siren PG18 fill-in (hands-on):** revisit **8/8** and **8/12** (and more runs as needed) to land a clean durable PG18 cell that can sit where that bad **12/16** point was excluded — not densifying the whole worker ladder again.
 
 **Linux worker-face map: done.** OSM with AIO is still ahead (no runs yet). select-64 stays flat when `io_method` flips from `sync` to `worker` (scattered index→heap is not an AIO win). An AIO on/off taken before worker and gather are tuned is still junk; that order was right even though other write-ups landed sooner.
 
@@ -97,7 +97,7 @@ A fair SELECT + CLUSTER chart needs the full CBC pipeline at scale **400**, dura
 | **court** | **55** | PG18 iow 12 / gather 16 | **10.9** | **11.2** |
 | **twilight** | **166** | PG19 iomax 12 / iomin 6 / gather 8 | **10.8** | **10.0** |
 
-All three are full CBC @ **400**, `replica` / `fsync=on`, per-host worker/gather. Host-chart follow-ups **done**.
+All three are full CBC @ **400**, `replica` / `fsync=on`, per-host worker/gather. **Twilight 166 is suspect** — see PG19 revisit below; do not treat its CLUSTER **10.0** as the host-chart peer until a post-trim re-run lands.
 
 ## Siren version comparison
 
@@ -117,7 +117,7 @@ Fast-durability extras (not matrix cells): set **126** PG18 stock 3 / gather 8, 
 
 **Why this matrix:** A vs B isolates “did we need to size the PG19 pool?” — on selectr, no (both ~11.8–11.9); CLUSTER wants the tuned gather (**12.5** vs **10.6**). C vs D is the same shape on PG18: stock **3** already posts selectr **11.4**; sizing to **12** plus gather 16 lifts CLUSTER (**10.2** → **11.4**) and does not help the scan peaks. E is the pre-AIO baseline, and it splits the two stages: selectr **13.8** is the highest durable scan in the matrix (PG19 tuned is 11.9; PG17 was less CPU-busy, 67%, with a deeper queue, aqu 69), while CLUSTER **8.4** is the lowest (PG19 tuned **12.5** still tops that stage). Replica version map is complete.
 
-**Majors going forward:** **PG17** stays as an active lab reference — it is the proof that Postgres can push a PCIe 5.0 drive to the seq-scan limit on this iron (set **130** selectr **13.8**). That path is deprecated and the release will go unsupported, but the cell is the ceiling marker. **Drop PG18 from regular testing** — half-baked single `io_workers` AIO, and it is not the best at either stage here. New knob sweeps and release work target **PG19** (CLUSTER is the stage they have to move; do not chase the scan with more worker sizes on 18/19).
+**Majors going forward:** **PG17** stays as an active lab reference — it is the proof that Postgres can push a PCIe 5.0 drive to the seq-scan limit on this iron (set **130** selectr **13.8**). That path is deprecated and the release will go unsupported, but the cell is the ceiling marker. New knob sweeps and release work still target **PG19** (CLUSTER is the stage they have to move). **PG18** is not a regular farm densify track, but the published story needs a few clean durable cells: **siren** **8/8** and **8/12** (plus repeats) to replace the excluded **18/12/16** hole; **twilight** documents **18/3/8**, **18/8/8**, and maybe **18/8/12** so the Ver/W/G cut shows stock → XL-default → mild gather bump on the first calibration host.
 
 Hands-on on **siren** (review host). Do not densify; one clean CBC set per cell is enough unless a pair looks like noise.
 
@@ -125,17 +125,30 @@ Hands-on on **siren** (review host). Do not densify; one clean CBC set per cell 
 
 **Twilight pre-AIO check:** set **167** done — PG17, gather **8** / maint **2**, `replica`/`fsync=on`, scale **400**, **/fury0**: selectr **13.1**, CLUSTER **9.8**. Vs **166** on **/fury1** (selectr **10.8** / CLUSTER **10.0**): scan shape matches siren; writes neutral across the drive split. **Enough** — no fury1 relocate. `cbc` DBs dropped; `TESTPORT` back on **5437**.
 
+**Twilight PG18 documentation (open):** full CBC @ **400**, `replica` / `fsync=on`, same OS face as the host-chart cells. People care about this cut; fill Ver/W/G with representative PG18 points rather than only the pre-AIO / PG19 bookends:
+
+| Cell | Ver/W/G | Intent | Status |
+|------|---------|--------|--------|
+| T1 | **18/3/8** | stock `io_workers` + stock gather | **done** — set **168**. selectr **9.8**, VACUUM **10.1**, CLUSTER **10.5** |
+| T2 | **18/8/8** | XL / PG18-default worker size, gather held | **running** — set **170** |
+| T3 | **18/8/12** | same workers, mild gather bump | queued after T2 |
+
+Do not chase twilight **12/16** or denser PG18 ladders here — that is what siren’s hole-fill is for on the review host.
+
+**Twilight PG19 revisit (open):** set **166** (iomax 12 / iomin 6 / gather 8) posted CLUSTER **10.0**, below PG18 stock **18/3/8** set **168** CLUSTER **10.5**. That ordering is not credible for a tuned PG19 vs stock PG18 on the same box — more likely **SSD internal-fragmentation slowdown** on `/fury1` after the long selectr sweep march that day (suspicious soft cells on the tail). After the PG18 documentation series finishes: `pgbent_tune` (trim), then one clean durable CBC @ **400** on PG19 with the host tune (iomax 12 / iomin 6 / gather 8). Replace **166** on the host chart / Ver/W/G cut if the re-run moves.
+
 ### Next after Linux calibration: Darwin / Mac CBC (Abbey)
 
 Immediate follow-on once the Linux submission graphs are settled. Prior Mac CBC was opaque; with the I/O-tier map and sorting trivia in hand it should be readable. Expect peaks against the **~7 GB/s** internal-drive ceiling (not the ~14 GB/s Linux NVMe story). Metrics differ too (`disk0_MB/s` combined, no `aqu-sz`). Dedicated `cbc` DB + `cbc_data` should help cleanup the same way as Linux.
 
-**Abbey (M4 Max, 128 GB) PG18 plan** — Court-shaped selectr sweeps, not a full Ver/W/G matrix:
+**Abbey (M4 Max, 128 GB) PG18 plan** — Court-shaped selectr sweeps first, then a host-chart CBC peer:
 
-1. Durable face (`replica` / `fsync=on`), scale **256** (~2× RAM), `CBC_DB=cbc`.
+1. **Knob / tier map @ 256** (~2× RAM), durable face (`replica` / `fsync=on`), `CBC_DB=cbc`. Not a full Ver/W/G matrix.
 2. On each Darwin I/O tier (**tier 0** `pg_ctl` / **tier 1** `brew services`): build CTAS+VACUUM once, march **`io_workers`** (`MULTI`=workers, gather held at 8), then march **gather** at the worker-phase winner (`MULTI`=gather). Driver: `wl/cbc-selectr-sweep`. Stamp tier in the set name / `SET_NOTE`, not in `MULTI`.
 3. Worker ladder default `3 6 8 10 12 16 24 32`; gather ladder `2 4 8 12 16` (Court 42/46 shape). No `pgbent_tune` on Darwin (`SKIP_TUNE=1`).
+4. **Host-chart CBC @ 400** after the sweeps — full pipeline (same shape as court/siren/twilight cells), durable face, worker/gather from the winning tier-0 map. Scale **400** so Abbey sits on the same SELECT + CLUSTER chart as the Linux systems. Mac already dominated some memory tests; this cell is where the platform’s **I/O tax** shows.
 
-Run tier 0 first (published peer for Relations / scatter), then repeat with tier 1.
+Run tier 0 first (published peer for Relations / scatter), then repeat with tier 1, then the **400** full CBC.
 
 ### After the version map: champion host → filesystem face
 
@@ -154,6 +167,8 @@ That is a deliberate thin cut of the durability axis (two OSM faces, not all fou
 - **Size margin:** 2× RAM already evades caching for these scans; 3–4× is usual overkill at the top of the range. Do not restart a run to hit an exact GB target.
 - **Priming:** after CLUSTER (or any rewrite with data checksums on), the first heap-touching scan may set hint bits and write; keep that cell out of the comparison grid. Prefer priming with `selectr`, not post-index `t02` (bitmap path).
 - **Stopping a face:** the medium grid is mapped and the hotspot plateaus under denser spacing, or the edge expansion confirms the boundary. No absolute GB/s target.
+- **iselect:** `t06` is **one client, `RUNTIME` seconds** (default 120) — proves the index works. Not a client ladder and not a `SETTIMES` multi-pass.
+- **Unobservable SSD write cache (SLC / unused pSLC pool):** from userspace there is no meter for how much of the drive’s fast write cache is left. After a long march, cells soften and look like software regressions; trim helps but does not fully reset that internal state, and nothing in `iostat` names it. OSM already waits between loads (`RECOVERY` / cooldown in `util/repeat-gis`, `wl/osm-durability-faces`) for that reason. **CBC skips cooldown for now** — the documentation series needs to move fast; per-cell `pgbent_tune` trim is the only reset. **Later:** CBC repeats (and any long multi-cell day) should grow a similar cooldown between full pipelines so the second pass is not racing a drained write cache. Twilight **166** is the teaching sample.
 
 ## Related code / docs
 

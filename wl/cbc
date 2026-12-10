@@ -6,14 +6,13 @@
 #   t00 CTAS → t01 VACUUM FREEZE →
 #   t02 select-max (unindexed seq scan) → t03 range select →
 #   t04 CREATE INDEX → t05 CLUSTER →
-#   t06 indexed select-max client ladder
-# Steps t00, t01, t04 and t05 run once (1 client, 1 transaction). t02/t03 run
-# for RUNTIME seconds at SCANCLIENTS (default 1 client): they are the parallel
-# seq-scan stages (max_parallel_workers_per_gather), and extra clients do not
-# scale (concurrent scans of one big table share reads and compete for the
-# same workers). Only t06, the indexed lookup, sweeps SETCLIENTS: it simulates
-# a tuned client workload reading from a table optimized for that read.
-# t04 is the parallel index build (max_parallel_maintenance_workers).
+#   t06 indexed select-max (index working proof — one client, RUNTIME seconds)
+# Steps t00, t01, t04 and t05 run once (1 client, 1 transaction). t02/t03/t06
+# run for RUNTIME seconds at 1 client by default: t02/t03 are the parallel
+# seq-scan stages (extra clients do not scale on one heap); t06 is one timed
+# indexed cell — enough to show the index/bitmap path is live. Do not ladder
+# or SETTIMES-repeat iselect; multi-client iselect has not earned a published
+# use. t04 is the parallel index build (max_parallel_maintenance_workers).
 #
 # The database should be 2–4× RAM. Input is size in GB (pgbench scale units for
 # this workload), not the normal pgbench scale. Minimum 1; pgbench cannot take
@@ -28,14 +27,12 @@
 # Usage (from pgbent root):
 #   ./wl/cbc               # 20GB
 #   ./wl/cbc 384           # size in GB
-#   SETCLIENTS="10 16 20 24" ./wl/cbc 384
 #   SKIP_NEWSET=1 ./wl/cbc 384   # append to the current set
 #
 # Env:
 #   SIZEGB      default 20 (or first argument)
-#   SETCLIENTS  default "1 2 4 8 16 32" — clients for the t06 indexed ladder
 #   SCANCLIENTS default "1" — clients for the t02/t03 unindexed scans
-#   RUNTIME     default 120 seconds per timed cell
+#   RUNTIME     default 120 seconds per timed cell (t02/t03/t06)
 #   COOLDOWN    default 1 second between steps
 #   SKIPINIT    default 1
 #   CBC_DB      default "cbc" — dedicated database (created if missing) with
@@ -61,7 +58,6 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 SIZEGB="${1:-${SIZEGB:-20}}"
-SETCLIENTS="${SETCLIENTS:-1 2 4 8 16 32}"
 SCANCLIENTS="${SCANCLIENTS:-1}"
 RUNTIME="${RUNTIME:-120}"
 COOLDOWN="${COOLDOWN:-1}"
@@ -167,11 +163,11 @@ fi
 ) || { echo "wl/cbc: could not prepare database $CBC_DB" >&2; exit 1; }
 
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
-  ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS}, indexed clients ${SETCLIENTS} — ${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
+  ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS} — ${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
 fi
 
 echo "=== CBC ${SIZEGB}GB (database $CBC_DB) ==="
-echo "SCANCLIENTS=$SCANCLIENTS SETCLIENTS=$SETCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT CBC_DB=$CBC_DB"
+echo "SCANCLIENTS=$SCANCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT CBC_DB=$CBC_DB"
 
 # Build the table. Each of these depends on the one before it.
 step cbc/cbc-t00-ctas   once 1 || fail_pipeline cbc-t00-ctas
@@ -184,14 +180,14 @@ ladder cbc/cbc-t03-selectr "$SCANCLIENTS"
 step cbc/cbc-t04-index   once 1 || fail_pipeline cbc-t04-index
 step cbc/cbc-t05-cluster once 1 || fail_pipeline cbc-t05-cluster
 
-# Same SELECT as t02, now against the indexed, clustered table.
-ladder cbc/cbc-t06-iselect-max "$SETCLIENTS"
+# Same SELECT as t02, now against the indexed, clustered table — one timed cell.
+step cbc/cbc-t06-iselect-max timed 1 || FAILED=$((FAILED + 1))
 
 ./webreport
 echo "$(ts) Finished CBC workload series failures=$FAILED"
 
 if [ "$FAILED" -eq 0 ]; then
-  util_notify done "Complete Block Check ${SIZEGB}GB done (clients ${SETCLIENTS})"
+  util_notify done "Complete Block Check ${SIZEGB}GB done"
 else
   util_notify failed "Complete Block Check ${SIZEGB}GB finished with ${FAILED} ladder cell error(s)"
 fi
