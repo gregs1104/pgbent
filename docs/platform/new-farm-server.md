@@ -59,11 +59,16 @@ Postgres then gets **narrow** NOPASSWD rules for the installed helpers (see §4)
 
 Until this lands, agent SSH can inventory and edit world-readable files, but cannot `sudo -u postgres`, create `results`, install `/usr/local/bin/pgbent_*`, or read IPMI SEL.
 
-## 2. Packages
+## 2. Packages (second stage — after apt is idle)
 
-Linux DUT minimum for collectors and tune:
+**Do not** run `apt` in the same breath as first login on a fresh Ubuntu image. `unattended-upgrades` / update-notifier usually holds the dpkg lock for a long stretch; `apt-get install` then fails or blocks forever. Get **remote control** working first (§1 / stage 1 of `bootstrap-farm-host`), then install packages when the lock is free:
 
 ```bash
+# wait until this is quiet
+ps aux | egrep 'apt|dpkg|unattended' | grep -v egrep
+
+sudo ./util/bootstrap-farm-host packages
+# or by hand:
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-dateutil sysstat lm-sensors ipmitool \
@@ -184,7 +189,7 @@ Record anything that can impersonate a software regression:
 | Item | Status |
 |------|--------|
 | Agent SSH (`gsmith`, `id_ed25519_super`) | done |
-| Passwordless sudo for `gsmith` | **blocked** — run `sudo /tmp/bootstrap-farm-host` once |
+| Passwordless sudo for `gsmith` | **blocked** — run `sudo /tmp/bootstrap-farm-host` (stage 1, no apt) |
 | `python3-dateutil` | missing |
 | `ipmitool` / `rasdaemon` | not installed (`/dev/ipmi0` exists) |
 | `/usr/local/bin/pgbent_*` | only partial sudoers (`pgbent_tune` rule); tune binary state unknown |
@@ -195,15 +200,18 @@ Record anything that can impersonate a software regression:
 
 Once §1 is done, continue from §2 on `super` and keep this table updated.
 
-## One-shot bootstrap (after SSH works)
+## Bootstrap (after SSH works)
 
-**Must be run with `sudo`** (as root). Invoke from the farm login (`gsmith`), not a root or postgres shell — the script uses `SUDO_USER` for the NOPASSWD rule:
+**Must be run with `sudo`** from the farm login (`gsmith`) — uses `SUDO_USER` for the NOPASSWD rule. Two stages on purpose:
 
 ```bash
-# from a current checkout, or a copy under /tmp
+# stage 1 — remote control only (no apt): NOPASSWD, pgbent_* helpers, results DB
 sudo ./util/bootstrap-farm-host
 # on super during onboard:
 sudo /tmp/bootstrap-farm-host
+
+# stage 2 — after unattended-upgrades releases the apt lock
+sudo ./util/bootstrap-farm-host packages
 ```
 
-That installs NOPASSWD for the invoking user, packages, `/usr/local/bin/pgbent_*`, postgres helper sudoers, and creates/initializes `results` + `pgbench`. Then tell the agent `sudo -n` works; it can farm-sync, set `DISKLIST`/`SUDODATA`, dump IPMI SEL, and run the first smoke/`newset`.
+Stage 1 is enough for the agent to `sudo -n`, farm-sync, and create study sets. Stage 2 adds `python3-dateutil`, `sysstat`, `ipmitool`, sensors, etc. If the apt lock is busy, stage 2 exits with a retry hint instead of hanging.

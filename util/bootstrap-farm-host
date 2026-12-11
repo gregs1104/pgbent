@@ -1,14 +1,23 @@
 #!/bin/bash
-# One-shot bootstrap for a new Linux farm DUT.
-# Must be run with sudo (as root), e.g.:
-#   sudo ./util/bootstrap-farm-host
-#   sudo /tmp/bootstrap-farm-host
-# Invoking user (SUDO_USER) becomes the agent login with NOPASSWD.
+# Bootstrap a new Linux farm DUT in two stages.
+# Must be run with sudo from the farm login (gsmith), e.g.:
+#   sudo ./util/bootstrap-farm-host            # stage 1: remote control
+#   sudo ./util/bootstrap-farm-host packages   # stage 2: apt packages
+#
+# Stage 1 never touches apt — on a fresh Ubuntu install, unattended-upgrades
+# / update-notifier usually holds the dpkg lock for a long time.
 # Docs: docs/platform/new-farm-server.md
 set -euo pipefail
 
+usage() {
+  echo "usage: sudo $0 [packages]" >&2
+  echo "  (default)  stage 1 — NOPASSWD sudo, pgbent_* helpers, results DB" >&2
+  echo "  packages   stage 2 — apt install collectors (wait until apt lock is free)" >&2
+  exit 2
+}
+
 if [ "$(id -u)" -ne 0 ]; then
-  echo "run with sudo: sudo $0" >&2
+  echo "run with sudo: sudo $0 $*" >&2
   exit 1
 fi
 
@@ -19,64 +28,114 @@ if [ -z "$FARM_USER" ] || [ "$FARM_USER" = "root" ] || [ "$FARM_USER" = "postgre
 fi
 
 PGBENT="${PGBENT:-/var/lib/postgresql/pgbent}"
-if [ ! -d "$PGBENT" ]; then
-  echo "missing checkout at $PGBENT — clone pgbent there as postgres first" >&2
-  exit 1
-fi
+STAGE="${1:-remote}"
+case "$STAGE" in
+  remote|1|"") STAGE=remote ;;
+  packages|pkg|2) STAGE=packages ;;
+  -h|--help|help) usage ;;
+  *) usage ;;
+esac
 
-echo "=== passwordless sudo for $FARM_USER ==="
-echo "$FARM_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/"$FARM_USER"
-chmod 440 /etc/sudoers.d/"$FARM_USER"
-# verify as the farm user
-sudo -u "$FARM_USER" sudo -n true
+apt_lock_busy() {
+  # True if something else owns the common apt/dpkg locks.
+  if command -v fuser >/dev/null 2>&1; then
+    fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
+      /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1
+    return $?
+  fi
+  # Fallback: try a non-blocking flock on the frontend lock.
+  if command -v flock >/dev/null 2>&1; then
+    ! flock -n /var/lib/dpkg/lock-frontend true 2>/dev/null
+    return $?
+  fi
+  return 1
+}
 
-echo "=== packages ==="
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  python3-dateutil sysstat lm-sensors ipmitool \
-  linux-tools-common linux-tools-generic \
-  nvme-cli smartmontools gnuplot rasdaemon || \
-DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  python3-dateutil sysstat lm-sensors ipmitool \
-  nvme-cli smartmontools gnuplot
-systemctl enable --now rasdaemon 2>/dev/null || true
+stage_remote() {
+  if [ ! -d "$PGBENT" ]; then
+    echo "missing checkout at $PGBENT — clone pgbent there as postgres first" >&2
+    exit 1
+  fi
 
-echo "=== install pgbent_* helpers ==="
-cp "$PGBENT"/util/pgbent_tune \
-   "$PGBENT"/util/pgbent_setra \
-   "$PGBENT"/util/pgbent_drop_caches \
-   "$PGBENT"/util/pgbent_powermon \
-   "$PGBENT"/util/pgbent_perf \
-   /usr/local/bin/
-chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
-  /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
-  /usr/local/bin/pgbent_perf
-tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
+  echo "=== stage 1: remote control (no apt) ==="
+  echo "=== passwordless sudo for $FARM_USER ==="
+  echo "$FARM_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/"$FARM_USER"
+  chmod 440 /etc/sudoers.d/"$FARM_USER"
+  sudo -u "$FARM_USER" sudo -n true
+
+  echo "=== install pgbent_* helpers from checkout ==="
+  cp "$PGBENT"/util/pgbent_tune \
+     "$PGBENT"/util/pgbent_setra \
+     "$PGBENT"/util/pgbent_drop_caches \
+     "$PGBENT"/util/pgbent_powermon \
+     "$PGBENT"/util/pgbent_perf \
+     /usr/local/bin/
+  chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
+    /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
+    /usr/local/bin/pgbent_perf
+  tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
 EOF
-chmod 440 /etc/sudoers.d/postgres
+  chmod 440 /etc/sudoers.d/postgres
 
-echo "=== results + pgbench databases ==="
-sudo -u postgres bash -lc "
-  cd '$PGBENT'
-  createdb results 2>/dev/null || true
-  psql -v ON_ERROR_STOP=1 -f init/resultdb.sql -d results
-  createdb pgbench 2>/dev/null || true
-  psql -d results -c 'SELECT count(*) AS metrics_info_rows FROM metrics_info;'
-"
+  echo "=== results + pgbench databases ==="
+  sudo -u postgres bash -lc "
+    cd '$PGBENT'
+    createdb results 2>/dev/null || true
+    psql -v ON_ERROR_STOP=1 -f init/resultdb.sql -d results
+    createdb pgbench 2>/dev/null || true
+    psql -d results -c 'SELECT count(*) AS metrics_info_rows FROM metrics_info;'
+  "
 
-echo "=== smoke helpers ==="
-python3 -c 'import dateutil; print("dateutil", dateutil.__version__)'
-sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20
-ipmitool sel info 2>/dev/null | head -10 || echo "(ipmitool sel needs BMC access — check later)"
+  echo "=== stage 1 smoke ==="
+  sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20 || true
+  sudo -u "$FARM_USER" sudo -n true && echo "agent sudo -n: ok"
 
-echo
-echo "Bootstrap done. Next (agent or you):"
-echo "  - farm-sync pull pgbent; keep config/params delta"
-echo "  - set SUDODATA=1 and DISKLIST=… in tracked config"
-echo "  - ./pgsysinfo ; short pgbench ; ./newset 'smoke — <host> online'"
-echo "See docs/platform/new-farm-server.md"
+  echo
+  echo "Stage 1 done — remote control works (NOPASSWD + helpers + results DB)."
+  echo "When apt is idle (no unattended-upgrades lock), run:"
+  echo "  sudo $0 packages"
+  echo "See docs/platform/new-farm-server.md"
+}
+
+stage_packages() {
+  echo "=== stage 2: packages (apt) ==="
+  if apt_lock_busy; then
+    echo "apt/dpkg lock is busy — typical on a fresh Ubuntu install." >&2
+    echo "Wait for unattended-upgrades / update-notifier to finish, then retry:" >&2
+    echo "  sudo $0 packages" >&2
+    echo "Check with:  ps aux | egrep 'apt|dpkg|unattended' | grep -v egrep" >&2
+    exit 1
+  fi
+
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    python3-dateutil sysstat lm-sensors ipmitool \
+    linux-tools-common linux-tools-generic \
+    nvme-cli smartmontools gnuplot rasdaemon || \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    python3-dateutil sysstat lm-sensors ipmitool \
+    nvme-cli smartmontools gnuplot
+  systemctl enable --now rasdaemon 2>/dev/null || true
+
+  echo "=== stage 2 smoke ==="
+  python3 -c 'import dateutil; print("dateutil", dateutil.__version__)'
+  ipmitool sel info 2>/dev/null | head -10 || echo "(ipmitool sel needs BMC access — check later)"
+  sensors 2>/dev/null | head -15 || true
+
+  echo
+  echo "Stage 2 done. Next (agent or you):"
+  echo "  - farm-sync pull pgbent; keep config/params delta"
+  echo "  - set SUDODATA=1 and DISKLIST=… in tracked config"
+  echo "  - ./pgsysinfo ; short pgbench ; ./newset 'smoke — <host> online'"
+  echo "See docs/platform/new-farm-server.md"
+}
+
+case "$STAGE" in
+  remote) stage_remote ;;
+  packages) stage_packages ;;
+esac
