@@ -128,7 +128,19 @@ Spot-check after every pull: `git diff config` still shows the farm delta.
 
 ## 7. PostgreSQL access for the farm user
 
-Agents often need `psql` as postgres without an interactive password. Match peer/trust to the rest of the farm (`pg_hba.conf` local + `127.0.0.1/32` trust is common on isolated lab LANs). Create a role only if you want peer as `gsmith`; many DUTs just use `sudo -u postgres psql`.
+Agents and `newset`/`benchwarmer` often use `-h localhost` (TCP). Stock Ubuntu `pg_hba.conf` is `scram-sha-256` for `127.0.0.1` / `::1`, which blocks passwordless scripts. On an isolated lab LAN, match the rest of the farm: **trust** for local + LAN, keep peer for unix sockets:
+
+```bash
+# typical farm fragment — adjust LAN CIDR
+local   all  postgres  peer
+local   all  all       peer
+host    all  all  127.0.0.1/32     trust
+host    all  all  ::1/128          trust
+host    all  all  192.168.50.0/24  trust
+sudo pg_ctlcluster <N> main reload
+```
+
+Create a role only if you want peer as `gsmith`; many DUTs just use `sudo -u postgres psql`.
 
 ## 8. First smoke (before a study)
 
