@@ -57,7 +57,7 @@ sudo -n true && echo ok
 
 Postgres then gets **narrow** NOPASSWD rules for the installed helpers (see §4), not full root.
 
-Until this lands, agent SSH can inventory and edit world-readable files, but cannot `sudo -u postgres`, create `results`, install `/usr/local/bin/pgbent_*`, or read IPMI SEL.
+Until this lands, agent SSH can inventory and edit world-readable files, but cannot `sudo -u postgres`, pull/clone as postgres, create `results`, install `/usr/local/bin/pgbent_*`, or read IPMI SEL. Stage 1 of `bootstrap-farm-host` does **only** this NOPASSWD step — no apt, no assumption that a pgbent tree exists (many new DUTs have none, or a checkout from before `util/pgbent_*`).
 
 ## 2. Packages (second stage — after apt is idle)
 
@@ -101,43 +101,17 @@ sudo -u postgres bash -lc '
 
 `config.local` is for **secrets only** (Slack webhook), not for farm knobs.
 
-## 4. Install `pgbent_*` helpers + postgres sudoers
+## 4–5. Helpers + results DB (after a **current** checkout)
 
-From a current checkout (headers in each script document the same idiom):
-
-```bash
-cd /var/lib/postgresql/pgbent
-for s in pgbent_tune pgbent_setra pgbent_drop_caches pgbent_powermon pgbent_perf; do
-  sudo cp util/$s /usr/local/bin/$s
-  sudo chmod 755 /usr/local/bin/$s
-done
-sudo tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
-EOF
-sudo chmod 440 /etc/sudoers.d/postgres
-sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head
-```
-
-`benchwarmer` only calls `pgbent_tune info` when the installed copy carries the `pgbent_tune-supports: info` marker — reinstall after pulling tune changes. See [Linux standard OS tuning]({{ '/platform/linux/' | relative_url }}).
-
-## 5. Results database
-
-Recommended: separate `results` DB (same cluster is fine for a new box; keep it off the bleeding-edge major when that major is still RC). Defaults in `config`: `RESULTDB=results`, same host/port as the test cluster unless overridden.
+Only after §1 (agent can `sudo -u postgres`) and §3 (checkout is pulled/cloned to a revision that actually contains `util/pgbent_*` and `init/resultdb.sql`):
 
 ```bash
-sudo -u postgres bash -lc '
-  cd /var/lib/postgresql/pgbent
-  createdb results
-  psql -f init/resultdb.sql -d results
-  psql -d results -c "SELECT count(*) FROM metrics_info;"
-'
+sudo ./util/bootstrap-farm-host pgbent
 ```
 
-Confirm `SERVERNAME` will label rows correctly (`hostname` by default).
+That copies helpers into `/usr/local/bin`, writes the narrow postgres NOPASSWD rules, and creates/initializes `results` + `pgbench`. Or do the same steps by hand — headers in each `util/pgbent_*` script document the idiom.
+
+`benchwarmer` only calls `pgbent_tune info` when the installed copy carries the `pgbent_tune-supports: info` marker — reinstall after pulling tune changes. See [Linux standard OS tuning]({{ '/platform/linux/' | relative_url }}). Keep `results` off the bleeding-edge major when that major is still RC. Confirm `SERVERNAME` labels rows correctly (`hostname` by default).
 
 ## 6. `config` farm delta (tracked)
 
@@ -189,12 +163,12 @@ Record anything that can impersonate a software regression:
 | Item | Status |
 |------|--------|
 | Agent SSH (`gsmith`, `id_ed25519_super`) | done |
-| Passwordless sudo for `gsmith` | **blocked** — run `sudo /tmp/bootstrap-farm-host` (stage 1, no apt) |
-| `python3-dateutil` | missing |
+| Passwordless sudo for `gsmith` | **blocked** — `sudo /tmp/bootstrap-farm-host` (stage 1 only) |
+| `python3-dateutil` | missing — stage `packages` when apt idle |
 | `ipmitool` / `rasdaemon` | not installed (`/dev/ipmi0` exists) |
-| `/usr/local/bin/pgbent_*` | only partial sudoers (`pgbent_tune` rule); tune binary state unknown |
-| `results` database | **missing** |
-| `pgbent` checkout | present, May 2026 vintage — needs farm-sync pull |
+| `/usr/local/bin/pgbent_*` | later — after farm-sync; May checkout predates helpers |
+| `results` database | **missing** — after current checkout + `sudo … pgbent` |
+| `pgbent` checkout | present but **May 2026** — farm-sync pull before helpers |
 | `DISKLIST` / `SUDODATA` | still stock until edited |
 | Stability | Ubuntu 26.04; silent power-offs under heavy pgbench; low-noise cooling; see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
 
@@ -202,16 +176,19 @@ Once §1 is done, continue from §2 on `super` and keep this table updated.
 
 ## Bootstrap (after SSH works)
 
-**Must be run with `sudo`** from the farm login (`gsmith`) — uses `SUDO_USER` for the NOPASSWD rule. Two stages on purpose:
+**Must be run with `sudo`** from the farm login (`gsmith`) — uses `SUDO_USER` for the NOPASSWD rule. Stages are separate on purpose:
 
 ```bash
-# stage 1 — remote control only (no apt): NOPASSWD, pgbent_* helpers, results DB
+# stage 1 — remote control only (no apt, no pgbent tree required)
 sudo ./util/bootstrap-farm-host
 # on super during onboard:
 sudo /tmp/bootstrap-farm-host
 
 # stage 2 — after unattended-upgrades releases the apt lock
 sudo ./util/bootstrap-farm-host packages
+
+# stage 3 — after postgres has a *current* pgbent checkout
+sudo ./util/bootstrap-farm-host pgbent
 ```
 
-Stage 1 is enough for the agent to `sudo -n`, farm-sync, and create study sets. Stage 2 adds `python3-dateutil`, `sysstat`, `ipmitool`, sensors, etc. If the apt lock is busy, stage 2 exits with a retry hint instead of hanging.
+Stage 1 is enough for the agent to `sudo -n` and farm-sync/clone as postgres. Do **not** expect helpers or `results` until stage 3 — new boxes often have no checkout, and old checkouts predate `util/pgbent_*`. If the apt lock is busy, stage 2 exits with a retry hint instead of hanging.

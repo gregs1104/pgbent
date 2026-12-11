@@ -1,18 +1,21 @@
 #!/bin/bash
-# Bootstrap a new Linux farm DUT in two stages.
+# Bootstrap a new Linux farm DUT in stages.
 # Must be run with sudo from the farm login (gsmith), e.g.:
-#   sudo ./util/bootstrap-farm-host            # stage 1: remote control
-#   sudo ./util/bootstrap-farm-host packages   # stage 2: apt packages
+#   sudo ./util/bootstrap-farm-host            # stage 1: remote control only
+#   sudo ./util/bootstrap-farm-host packages   # apt collectors (when lock free)
+#   sudo ./util/bootstrap-farm-host pgbent     # helpers + results DB (needs checkout)
 #
-# Stage 1 never touches apt — on a fresh Ubuntu install, unattended-upgrades
-# / update-notifier usually holds the dpkg lock for a long time.
+# Stage 1 never touches apt and never assumes a pgbent tree — on a fresh Ubuntu
+# install the dpkg lock is often held, and most new DUTs have no checkout yet
+# (or an old one from before util/pgbent_* existed).
 # Docs: docs/platform/new-farm-server.md
 set -euo pipefail
 
 usage() {
-  echo "usage: sudo $0 [packages]" >&2
-  echo "  (default)  stage 1 — NOPASSWD sudo, pgbent_* helpers, results DB" >&2
-  echo "  packages   stage 2 — apt install collectors (wait until apt lock is free)" >&2
+  echo "usage: sudo $0 [packages|pgbent]" >&2
+  echo "  (default)  stage 1 — NOPASSWD sudo for the invoking farm login" >&2
+  echo "  packages   apt install collectors (wait until apt lock is free)" >&2
+  echo "  pgbent     install pgbent_* helpers + results/pgbench DBs from a current checkout" >&2
   exit 2
 }
 
@@ -30,20 +33,19 @@ fi
 PGBENT="${PGBENT:-/var/lib/postgresql/pgbent}"
 STAGE="${1:-remote}"
 case "$STAGE" in
-  remote|1|"") STAGE=remote ;;
+  remote|1) STAGE=remote ;;
   packages|pkg|2) STAGE=packages ;;
+  pgbent|helpers|3) STAGE=pgbent ;;
   -h|--help|help) usage ;;
   *) usage ;;
 esac
 
 apt_lock_busy() {
-  # True if something else owns the common apt/dpkg locks.
   if command -v fuser >/dev/null 2>&1; then
     fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
       /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1
     return $?
   fi
-  # Fallback: try a non-blocking flock on the frontend lock.
   if command -v flock >/dev/null 2>&1; then
     ! flock -n /var/lib/dpkg/lock-frontend true 2>/dev/null
     return $?
@@ -51,54 +53,42 @@ apt_lock_busy() {
   return 1
 }
 
-stage_remote() {
+require_current_pgbent() {
   if [ ! -d "$PGBENT" ]; then
-    echo "missing checkout at $PGBENT — clone pgbent there as postgres first" >&2
+    echo "missing checkout at $PGBENT" >&2
+    echo "as postgres: clone/pull a current pgbent, then re-run: sudo $0 pgbent" >&2
     exit 1
   fi
+  local missing=0
+  for s in pgbent_tune pgbent_setra pgbent_drop_caches pgbent_powermon pgbent_perf; do
+    if [ ! -f "$PGBENT/util/$s" ]; then
+      echo "missing $PGBENT/util/$s — checkout is too old; farm-sync pull first" >&2
+      missing=1
+    fi
+  done
+  if [ ! -f "$PGBENT/init/resultdb.sql" ]; then
+    echo "missing $PGBENT/init/resultdb.sql" >&2
+    missing=1
+  fi
+  if [ "$missing" -ne 0 ]; then
+    exit 1
+  fi
+}
 
-  echo "=== stage 1: remote control (no apt) ==="
+stage_remote() {
+  echo "=== stage 1: remote control only (no apt, no pgbent tree) ==="
   echo "=== passwordless sudo for $FARM_USER ==="
   echo "$FARM_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/"$FARM_USER"
   chmod 440 /etc/sudoers.d/"$FARM_USER"
   sudo -u "$FARM_USER" sudo -n true
-
-  echo "=== install pgbent_* helpers from checkout ==="
-  cp "$PGBENT"/util/pgbent_tune \
-     "$PGBENT"/util/pgbent_setra \
-     "$PGBENT"/util/pgbent_drop_caches \
-     "$PGBENT"/util/pgbent_powermon \
-     "$PGBENT"/util/pgbent_perf \
-     /usr/local/bin/
-  chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
-    /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
-    /usr/local/bin/pgbent_perf
-  tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
-EOF
-  chmod 440 /etc/sudoers.d/postgres
-
-  echo "=== results + pgbench databases ==="
-  sudo -u postgres bash -lc "
-    cd '$PGBENT'
-    createdb results 2>/dev/null || true
-    psql -v ON_ERROR_STOP=1 -f init/resultdb.sql -d results
-    createdb pgbench 2>/dev/null || true
-    psql -d results -c 'SELECT count(*) AS metrics_info_rows FROM metrics_info;'
-  "
-
-  echo "=== stage 1 smoke ==="
-  sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20 || true
-  sudo -u "$FARM_USER" sudo -n true && echo "agent sudo -n: ok"
+  echo "agent sudo -n: ok"
 
   echo
-  echo "Stage 1 done — remote control works (NOPASSWD + helpers + results DB)."
-  echo "When apt is idle (no unattended-upgrades lock), run:"
-  echo "  sudo $0 packages"
+  echo "Stage 1 done — agent can sudo without a password."
+  echo "Next (order flexible once apt is idle):"
+  echo "  - sudo $0 packages          # collectors via apt"
+  echo "  - farm-sync / clone pgbent as postgres to $PGBENT"
+  echo "  - sudo $0 pgbent            # helpers + results DB from that checkout"
   echo "See docs/platform/new-farm-server.md"
 }
 
@@ -128,9 +118,48 @@ stage_packages() {
   sensors 2>/dev/null | head -15 || true
 
   echo
-  echo "Stage 2 done. Next (agent or you):"
-  echo "  - farm-sync pull pgbent; keep config/params delta"
-  echo "  - set SUDODATA=1 and DISKLIST=… in tracked config"
+  echo "Stage 2 done. If pgbent is not current yet, farm-sync/clone, then:"
+  echo "  sudo $0 pgbent"
+}
+
+stage_pgbent() {
+  echo "=== stage 3: pgbent helpers + results DB ==="
+  require_current_pgbent
+
+  echo "=== install pgbent_* helpers from $PGBENT ==="
+  cp "$PGBENT"/util/pgbent_tune \
+     "$PGBENT"/util/pgbent_setra \
+     "$PGBENT"/util/pgbent_drop_caches \
+     "$PGBENT"/util/pgbent_powermon \
+     "$PGBENT"/util/pgbent_perf \
+     /usr/local/bin/
+  chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
+    /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
+    /usr/local/bin/pgbent_perf
+  tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
+EOF
+  chmod 440 /etc/sudoers.d/postgres
+
+  echo "=== results + pgbench databases ==="
+  sudo -u postgres bash -lc "
+    cd '$PGBENT'
+    createdb results 2>/dev/null || true
+    psql -v ON_ERROR_STOP=1 -f init/resultdb.sql -d results
+    createdb pgbench 2>/dev/null || true
+    psql -d results -c 'SELECT count(*) AS metrics_info_rows FROM metrics_info;'
+  "
+
+  echo "=== stage 3 smoke ==="
+  sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20
+
+  echo
+  echo "Stage 3 done. Next:"
+  echo "  - set SUDODATA=1 and DISKLIST=… in tracked config (farm delta)"
   echo "  - ./pgsysinfo ; short pgbench ; ./newset 'smoke — <host> online'"
   echo "See docs/platform/new-farm-server.md"
 }
@@ -138,4 +167,5 @@ stage_packages() {
 case "$STAGE" in
   remote) stage_remote ;;
   packages) stage_packages ;;
+  pgbent) stage_pgbent ;;
 esac
