@@ -184,7 +184,7 @@ Record anything that can impersonate a software regression:
 | Item | Status |
 |------|--------|
 | Agent SSH (`gsmith`, `id_ed25519_super`) | done |
-| Passwordless sudo for `gsmith` | **blocked** — needs one interactive install |
+| Passwordless sudo for `gsmith` | **blocked** — run `sudo /tmp/bootstrap-farm-host` once |
 | `python3-dateutil` | missing |
 | `ipmitool` / `rasdaemon` | not installed (`/dev/ipmi0` exists) |
 | `/usr/local/bin/pgbent_*` | only partial sudoers (`pgbent_tune` rule); tune binary state unknown |
@@ -197,45 +197,13 @@ Once §1 is done, continue from §2 on `super` and keep this table updated.
 
 ## One-shot bootstrap (after SSH works)
 
-Paste on the new host as `gsmith` (will prompt for sudo password once):
+**Must be run with `sudo`** (as root). Invoke from the farm login (`gsmith`), not a root or postgres shell — the script uses `SUDO_USER` for the NOPASSWD rule:
 
 ```bash
-# passwordless sudo for the agent account
-echo 'gsmith ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/gsmith
-sudo chmod 440 /etc/sudoers.d/gsmith
-
-sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  python3-dateutil sysstat lm-sensors ipmitool \
-  linux-tools-common linux-tools-generic \
-  nvme-cli smartmontools gnuplot rasdaemon
-sudo systemctl enable --now rasdaemon || true
-
-cd /var/lib/postgresql/pgbent   # or clone first
-sudo cp util/pgbent_tune util/pgbent_setra util/pgbent_drop_caches \
-        util/pgbent_powermon util/pgbent_perf /usr/local/bin/
-sudo chmod 755 /usr/local/bin/pgbent_*
-sudo tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
-postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
-EOF
-sudo chmod 440 /etc/sudoers.d/postgres
-
-sudo -u postgres bash -lc '
-  cd /var/lib/postgresql/pgbent
-  createdb results 2>/dev/null || true
-  psql -f init/resultdb.sql -d results
-  createdb pgbench 2>/dev/null || true
-'
-
-# farm config delta — edit for the host, do not hide in config.local
-sudo -u postgres bash -lc '
-  cd /var/lib/postgresql/pgbent
-  grep -E "^(SUDODATA|DISKLIST|SOCKETS|TESTPORT)=" config || true
-'
+# from a current checkout, or a copy under /tmp
+sudo ./util/bootstrap-farm-host
+# on super during onboard:
+sudo /tmp/bootstrap-farm-host
 ```
 
-Then tell the agent `sudo -n` works; it can farm-sync, set `DISKLIST`/`SUDODATA`, dump IPMI SEL, and run the first smoke/`newset`.
+That installs NOPASSWD for the invoking user, packages, `/usr/local/bin/pgbent_*`, postgres helper sudoers, and creates/initializes `results` + `pgbench`. Then tell the agent `sudo -n` works; it can farm-sync, set `DISKLIST`/`SUDODATA`, dump IPMI SEL, and run the first smoke/`newset`.

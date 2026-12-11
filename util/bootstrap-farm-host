@@ -1,11 +1,20 @@
 #!/bin/bash
-# One-shot interactive bootstrap for a new Linux farm DUT.
-# Run as gsmith on the host (will prompt for sudo password once).
+# One-shot bootstrap for a new Linux farm DUT.
+# Must be run with sudo (as root), e.g.:
+#   sudo ./util/bootstrap-farm-host
+#   sudo /tmp/bootstrap-farm-host
+# Invoking user (SUDO_USER) becomes the agent login with NOPASSWD.
 # Docs: docs/platform/new-farm-server.md
 set -euo pipefail
 
-if [ "$(id -un)" = "postgres" ]; then
-  echo "run as the login user (gsmith), not postgres" >&2
+if [ "$(id -u)" -ne 0 ]; then
+  echo "run with sudo: sudo $0" >&2
+  exit 1
+fi
+
+FARM_USER="${SUDO_USER:-}"
+if [ -z "$FARM_USER" ] || [ "$FARM_USER" = "root" ] || [ "$FARM_USER" = "postgres" ]; then
+  echo "invoke via sudo from the farm login (gsmith), not as root/postgres login" >&2
   exit 1
 fi
 
@@ -15,40 +24,41 @@ if [ ! -d "$PGBENT" ]; then
   exit 1
 fi
 
-echo "=== passwordless sudo for $(id -un) ==="
-echo "$(id -un) ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/"$(id -un)"
-sudo chmod 440 /etc/sudoers.d/"$(id -un)"
-sudo -n true
+echo "=== passwordless sudo for $FARM_USER ==="
+echo "$FARM_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/"$FARM_USER"
+chmod 440 /etc/sudoers.d/"$FARM_USER"
+# verify as the farm user
+sudo -u "$FARM_USER" sudo -n true
 
 echo "=== packages ==="
-sudo apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-dateutil sysstat lm-sensors ipmitool \
   linux-tools-common linux-tools-generic \
   nvme-cli smartmontools gnuplot rasdaemon || \
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-dateutil sysstat lm-sensors ipmitool \
   nvme-cli smartmontools gnuplot
-sudo systemctl enable --now rasdaemon 2>/dev/null || true
+systemctl enable --now rasdaemon 2>/dev/null || true
 
 echo "=== install pgbent_* helpers ==="
-sudo cp "$PGBENT"/util/pgbent_tune \
-        "$PGBENT"/util/pgbent_setra \
-        "$PGBENT"/util/pgbent_drop_caches \
-        "$PGBENT"/util/pgbent_powermon \
-        "$PGBENT"/util/pgbent_perf \
-        /usr/local/bin/
-sudo chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
+cp "$PGBENT"/util/pgbent_tune \
+   "$PGBENT"/util/pgbent_setra \
+   "$PGBENT"/util/pgbent_drop_caches \
+   "$PGBENT"/util/pgbent_powermon \
+   "$PGBENT"/util/pgbent_perf \
+   /usr/local/bin/
+chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
   /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
   /usr/local/bin/pgbent_perf
-sudo tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
+tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
 EOF
-sudo chmod 440 /etc/sudoers.d/postgres
+chmod 440 /etc/sudoers.d/postgres
 
 echo "=== results + pgbench databases ==="
 sudo -u postgres bash -lc "
@@ -62,7 +72,7 @@ sudo -u postgres bash -lc "
 echo "=== smoke helpers ==="
 python3 -c 'import dateutil; print("dateutil", dateutil.__version__)'
 sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20
-sudo -n ipmitool sel info 2>/dev/null | head -10 || echo "(ipmitool sel needs BMC access — check later)"
+ipmitool sel info 2>/dev/null | head -10 || echo "(ipmitool sel needs BMC access — check later)"
 
 echo
 echo "Bootstrap done. Next (agent or you):"
