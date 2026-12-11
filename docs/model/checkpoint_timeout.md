@@ -74,7 +74,7 @@ replica   | 256GB        | 42.5      | 12.0
 
 Checkpoint writes seem like a trickle, often 1 or 2MB/s.  The better unit to look at how many GB/hour are being written.
 
-The above OSM numbers set `shared_buffers=48GB`.  When that is being written once per hour in the minimal/256GB WAL configuration, that's 48GB/hour.  That's a moderate checkpoint write rate.
+The above OSM numbers set `shared_buffers=48GB`.  When that is being written once per hour in the minimal/256GB WAL configuration, that's 48GB/hour.  That's a moderate checkpoint write rate.  The pairing is required: a higher `shared_buffers` holds a larger dirty set, so the checkpoint spread (timeout, `max_wal_size`, and a high completion target) has to move with it.  A big cache on a short checkpoint is the write spike those 16GB-WAL rows show.
 
 The 16GB max_wal_size examples show a much more brutal rate.  At every 9.3 minutes, that's about 6 checkpoints/hour writing ~50GB each, or 300GB/hour.  That's crippling on this server.
 

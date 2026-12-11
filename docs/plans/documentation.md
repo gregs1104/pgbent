@@ -55,26 +55,67 @@ Document the results-database hierarchy: how **server → test set → script �
 
 Document how pgbent thinks about tests as a **5D OLTP storage space**, with **test set** holding configuration constant while one **face** is explored. Defer a standalone docs page until there is UI to demonstrate; capture the model here for now. Feature direction: [goals.md](goals.md) § OLTP storage-space face browser.
 
-**Why five axes.** Each ACID property shows up as a *range* of workload behavior: Atomicity → commit size / locality; Consistency → WAL strategy; Isolation → client count; Durability → sync/write options; plus **scale**. That is the cube. Analytics workloads sit in other spaces; do not force them into this one.
+**Why five axes — size + ACID.** The dominant faces are **scale / batch / concurrency / parallelism / durability**. That is **size** plus the ACID ranges spoken as workload behavior: Atomicity → **batch** (how much settles together); Isolation → **concurrency** (clients / queue depth); Durability → **dur** (sync/WAL); Consistency’s practical farm face shows up as **parallelism** (how parallel work and resources are allocated — workers, gather, I/O tier, node cache, ClickBench parallel depth). Analytics sit in other spaces; do not force them into this one.
 
-**Founding idea (8.2 vs 8.3).** Map a workload grid, run each cell **3–5 times**, and graph means with **error bars**. The original axes were **scale × clients**. Anything you can capture to a text file and import can become an axis or a plotted metric later — power sampling normalized across hardware is the modern example (`pgbent_powermon` → `test_metrics_data`). GUCs and durability knobs are the same idea: discrete points on a face of the space, told apart in SQL (`test_settings`), not by inventing a new product.
+**Founding idea (8.2 vs 8.3).** Map a workload grid, run each cell **3–5 times**, and graph means with **error bars**. The original axes were **scale × clients** (size × concurrency). Anything you can capture to a text file and import can become an axis or a plotted metric later — power sampling normalized across hardware is the modern example (`pgbent_powermon` → `test_metrics_data`). GUCs and durability knobs are the same idea: discrete points on a face of the space, told apart in SQL (`test_settings`), not by inventing a new product.
 
-Dimensions (spoken form used in studies; schema columns in parentheses):
+**Five dominant faces** (spoken form; schema hints in parentheses):
 
-1. **Size / scale** — `tests.scale`, `dbsize`
-2. **Clients** — `tests.clients` (Isolation range)
-3. **Locality / caching** — working-set fit vs RAM, cache warmth, connection path, OSM node cache, … (Atomicity / access locality)
-4. **Batch / operation size** — range length, MULTI / `-Dmultiplier`, read-ahead KB, I/O combine size, … (Atomicity / commit and I/O batch)
-5. **Durability** — `wal_level`, `fsync`, `synchronous_commit`, and related GUCs held in `test_settings` (Durability + Consistency/WAL face)
+1. **Scale** (size) — working-set / memory pressure (`tests.scale`, `dbsize`). Not raw GB alone: ClickBench is low scale because it fits in RAM.
+2. **Batch** (Atomicity) — how much work is issued before the system must settle: txn/scatter batch, `work_mem`, checkpoint spread (`checkpoint_timeout`, `max_wal_size`, completion target), MULTI / combine / read-ahead.
+3. **Concurrency** (Isolation) — `tests.clients`, queue depth, how many independent actors hit the system.
+4. **Parallelism** — allocation of parallel activity inside a run: CBC Ver/W/G (detail under `par` on the board), OSM I/O tier + `OSMNODECACHE`, ClickBench parallel depth. Board cell label is **par**.
+5. **Durability** — `wal_level`, `fsync`, `synchronous_commit`, … in `test_settings` (OSM’s four faces; ClickBench create/load time; often pinned in the test set when not the free face).
+
+**Protocol-local / secondary** (not a sixth dominant face): **read/write mix** (CBC stages sample it; OSM’s write% is fixed), **latency** / connection path, **cache** / locality, platform quirks (ClickBench collation). These appear on a protocol’s iso cube when they matter for that corner.
 
 A **test set** holds configuration constant while one face of the space is explored. Every study maps only a chunk of the full space for the storage under test; the whole space is never exhaustively searched. What people call “parameter tuning” is cutting these faces and looking for edges.
 
 **Exploration process (how grids are cut).** Slice a **2D face at medium spacing** (and often vary a third parameter slowly across faces). Review the grid for **hotspots**, then turn up detail only there. When the interesting cells sit on the **edge of the grid**, expand that edge in the review phase rather than densifying the whole face. That is the process that found the NVIDIA CPU peak and the select-pages / select-range peak; Court's select-range MULTI edge is the same feedback pattern. OS / GUC knobs that are swept rarely (governor, read-ahead, trim, coalescing) stay in the set name or in `tests.multi` when the value is a multiplier; they are not worth full database wiring. Presentation today: `\crosstabview` / gnuplot crosstabs (heat maps optional — color for readers who do not light up peaks on a number grid).
 
-- [ ] **5D OLTP storage space (write-up)** — name the cube; ACID→ranges origin; test set as held axes; 2D face as the unit of work; medium → hotspot → edge; crosstab as today’s artifact; point at face browser in [goals.md](goals.md)
-  - Existing: `docs/intro.md` (client × scale only); `limited_webreport`, `reports/compromise_params.sql`, reports `\crosstabview`; living example in [seq-scan-reads.md](seq-scan-reads.md)
+**UI sketch (5D without rotating a hypercube).** Compose **2 + 3**:
+- **Outer display** — a **2D grid** of two free parameters (the face being cut; same job as today’s crosstab).
+- **Each grid cell** — an **isometric projection of a cube with a hex silhouette**: one corner centered in the cell, three faces in a **120°** spread for the other three axes.
+
+That nests the remaining three dimensions inside each cell instead of flipping to another crosstab or trying to spin a 5D object. Feature home: [goals.md](goals.md) § OLTP storage-space face browser. Crosstabs remain the working artifact until a board exists.
+
+**Prototype board (enough data to build).** Fixed outer **3×3** grid: axes **scale** × **concurrency/clients** (low / medium / high on each). **Five named protocols** already occupy distinct spots; each brings its **own isometric parameter triple**. Remaining cells stay empty until something else lands there. **Scale here is working-set / memory pressure**, not raw GB alone — **ClickBench** is **low scale** because the dataset **fits 100% in memory**.
+
+Example layout (concurrency ↑, scale →):
+
+| concurrency \ scale | **low** | **medium** | **high** |
+|---------------------|---------|------------|----------|
+| **high** | **SELECT**<br>`batch · lat · cache` | | |
+| **medium** | | | **OSM**<br>`batch · dur · par` |
+| **low** | **ClickBench**<br>`batch · dur · par` | **select-64**<br>`batch · lat · io` | **CBC**<br>`write% · dur · par` |
+
+The point of naming SELECT / select-64 / ClickBench / OSM / CBC on the board is pedagogical as much as coverage: the **5D size+ACID idea sounds heavy** until each cell is a **bite-size workload** you can run and reason about — same space, smaller teaching units.
+
+| Outer cell (scale × concurrency) | Protocol | Iso face A | Iso face B | Iso face C (tuning) |
+|----------------------------------|----------|------------|------------|---------------------|
+| **low × high** | pgbench small **SELECT** (e.g. scale **100**, many clients) | **batch** (atomicity surrogate — work per client/transaction) | **lat** (latency; connection path implied) | **cache** / locality; **not** write% or durability |
+| **low × low** | **ClickBench** (in-memory hits; low concurrency query faces) | **batch** (`work_mem` — atomicity / batch-size surrogate) | **dur** (durability; shows up on DB creation / load time) | **par** (how deeply parallel to take the computation). Collation/locale is a **platform quirk**, not a board axis — see [clickbench.md](clickbench.md) |
+| **medium × low** | **select-64** / `select-scatter-64` — classic **1 client, low queue depth** random index→heap | **batch** (scatter-N) | **lat** | **io** (I/O class / coalescing); **not** write% or durability |
+| **high × medium** | **OSM** (planet-class, middling parallel) | **batch** (checkpoint tuning — timeout / `max_wal_size` / completion target; write % is **fixed** for this protocol so it is not a board axis) | **durability** (four sync/WAL faces — primary OSM cut) | **par** (parallel activity allocation — Darwin I/O tier shapes parallel resources; `OSMNODECACHE` steers which parallel processes get more) |
+| **high × low** | **CBC** host-chart (e.g. scale **400**, 1 client) | **write %** (four ticks) | **durability** (two today; four later) | **par** (Ver/W/G detail under this label) |
+
+**CBC iso cube (worked example).** Outer board cell stays high scale × low concurrency. The hex-silhouette cube uses:
+
+| Face | Ticks |
+|------|--------|
+| **write%** | four stages: `selectr` (0) → `vacuum` → `cluster` → `ctas` (100) — keep all four |
+| **dur** | **two** points today: `replica`/`fsync=on` (host-chart) and `minimal`/`fsync=off` (fast extras). Room to grow to **four** later (OSM-style durability set) without changing the face |
+| **par** | ordered Ver/W/G ladder (e.g. `17/-/8` · `18/3/8` · `18/8/8` · `19/12/8` · `19/12/16` …); board label stays **par**, ladder detail as today in `reports/cbc-vwg.py` |
+
+Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`.
+
+Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
+
+- [ ] **5D OLTP storage space (write-up)** — **scale / batch / concurrency / parallelism / durability** (= size + ACID); test set as held axes; **3×3 scale×concurrency prototype** with iso cells; SELECT/ClickBench/select-64/OSM/CBC filled; medium → hotspot → edge; point at face browser in [goals.md](goals.md)
+  - Existing: `docs/intro.md`; crosstabs; `reports/cbc-vwg.py`; [seq-scan-reads.md](seq-scan-reads.md); `docs/workloads/osm.md`; ARM select-scatter; [clickbench.md](clickbench.md)
   - Future home: section under Results internals or extension of intro/results (not `docs/benchmark-space.md` until warranted)
-  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes (power, WAL rates, …); verbal five dimensions above; note analytics = other spaces
+  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes; verbal dimensions; analytics = other spaces; prototype board above; **in-RAM = low scale** for ClickBench
+- [ ] **3×3 iso face-browser prototype (code)** — Matplotlib board: outer scale×concurrency grid; hex-silhouette cubes in filled cells (SELECT, ClickBench, select-64, OSM, CBC); leave empty cells blank
 
 ### Basic log format
 

@@ -6,6 +6,10 @@
 -- write_internals while a stale view was still installed on the assembly
 -- DB — CREATE TABLE took the live view shape, then INSERT named columns
 -- the empty table did not have.
+--
+-- Rebuild after write_internals changes so new analysis columns land in the
+-- table (gather is w_p_g; AIO pool size is io_max_workers; aqu_sz is average
+-- queue depth). Always: psql -f reports/write_internals.sql && psql -f reports/submission.sql
 DROP TABLE IF EXISTS submission_author;
 CREATE TABLE submission_author (
   submitter text,

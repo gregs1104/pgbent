@@ -123,6 +123,14 @@ CREATE OR REPLACE VIEW write_internals AS
   (SELECT test_settings.numeric_value FROM test_settings WHERE
     test_settings.server=tests.server AND test_settings.test=tests.test AND
     test_settings.name='io_workers') AS io_workers,
+  -- Cross-version AIO pool size (cbc-best convention): PG19 io_max_workers,
+  -- else PG18's single io_workers. Gather is already w_p_g above.
+  (SELECT coalesce(
+      max(CASE WHEN name='io_max_workers' THEN numeric_value END),
+      max(CASE WHEN name='io_workers' THEN numeric_value END))
+    FROM test_settings
+    WHERE server=tests.server AND test=tests.test
+      AND name IN ('io_max_workers','io_workers')) AS io_max_workers,
   (SELECT round(test_settings.numeric_value / 1024 / 1024) FROM test_settings WHERE
     test_settings.server=tests.server AND test_settings.test=tests.test AND
     test_settings.name='work_mem') AS work_mem_mb,
@@ -191,6 +199,20 @@ CREATE OR REPLACE VIEW write_internals AS
     -- TODO Support secondary Mac disks
     (test_metrics_data.metric='disk0_MB/s' OR test_metrics_data.metric LIKE '%rMB/s')
   ) AS max_read_MBps,
+  -- Average queue depth: each second take the deepest aqu-sz across devices,
+  -- then average those (Mac has no aqu-sz → NULL). Same idea as cbc-best aqu_sz.
+  (
+  SELECT round(avg(sec_aqu)::numeric, 1)
+  FROM (
+    SELECT max(d.value) AS sec_aqu
+    FROM test_metrics_data d
+    WHERE
+      tests.server = d.server AND
+      tests.test = d.test AND
+      d.metric LIKE '%\_aqu-sz' ESCAPE '\'
+    GROUP BY d.collected
+  ) s
+  ) AS aqu_sz,
   (
   SELECT
       CASE WHEN mi.multi IS null THEN avg(d.value) ELSE avg(d.value * mi.multi) END

@@ -12,13 +12,13 @@ Living study plan for mapping **sequential-read peaks** on Linux storage. Docume
 
 ## Goal
 
-Find how fast PostgreSQL can drive sequential heap reads on a given host, and which knobs on the batch / locality / worker faces move that peak. Publish a measured Linux write-up once twilight (x86) and court (arm64) are mapped. **After Linux calibration:** CBC on the Mac (Darwin) — last attempt was a nightmare; the Linux I/O-tier and sorting map should make it coherent this time. Mac internal drive ceiling is about **7 GB/s**.
+Find how fast PostgreSQL can drive sequential heap reads on a given host, and which knobs on the batch / locality / worker faces move that peak. Publish a measured Linux write-up once twilight (x86) and court (arm64) are mapped. **After Linux calibration:** CBC on the Mac (Darwin) — last attempt was a nightmare; the Linux I/O-tier and sorting map should make it coherent this time. Abbey M4 Max **2 TB** internal SSD sequential ceiling to expect is about **6738 MB/s** (~6.6 GB/s) — see Darwin note below.
 
 ## Hosts so far
 
 | Host | CPU | Notes |
 |------|-----|--------|
-| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array. Tuned PG19 set **166** (**/fury1**): selectr **10.5**, CLUSTER **9.8** — **suspect** (frag after long sweep; revisit after trim). PG17 pre-AIO **167** (**/fury0**): selectr **12.8**, CLUSTER **9.3**. PG18 stock **168** (3/8): selectr **9.8**, CLUSTER **10.2** — already above **166** on CLUSTER. |
+| **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array. PG18 story filled: stock **168** (3/8) selectr **9.8** / CLUSTER **10.5**; XL **170** (8/8) selectr **10.9** / CLUSTER **11.4**. PG19 host-tune revisit **172**: selectr **10.9**, CLUSTER **9.2** (prefer over soft **166**). PG17 pre-AIO **167**: selectr **12.8**, CLUSTER **9.3**. |
 | **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Tuned PG18 set **55** (`io_workers=12`, gather 16): selectr **10.9**, CLUSTER **11.2**. PG16 pre-AIO set **56** (gather 8 / maint 2): selectr **10.9**, CLUSTER **8.7**. Stock set **40** was 10.5 / 10.9. |
 | **siren** | x86 (9600X; 9950X later) | Hands-on review host. PG19 tuned set **124**: selectr ~11.9 GB/s, CLUSTER **12.5**. Replica version map is done, including PG17 set **130**: selectr **13.8**, CLUSTER **8.4**. **Next:** filesystem face on the champion host. |
 
@@ -95,9 +95,9 @@ A fair SELECT + CLUSTER chart needs the full CBC pipeline at scale **400**, dura
 |------|-----|------|---------|---------|
 | **siren** | **124** | PG19 iomax 12 / gather 16 | **11.9** | **12.5** |
 | **court** | **55** | PG18 iow 12 / gather 16 | **10.9** | **11.2** |
-| **twilight** | **166** | PG19 iomax 12 / iomin 6 / gather 8 | **10.8** | **10.0** |
+| **twilight** | **172** | PG19 iomax 12 / iomin 6 / gather 8 | **10.9** | **9.2** |
 
-All three are full CBC @ **400**, `replica` / `fsync=on`, per-host worker/gather. **Twilight 166 is suspect** — see PG19 revisit below; do not treat its CLUSTER **10.0** as the host-chart peer until a post-trim re-run lands.
+All three are full CBC @ **400**, `replica` / `fsync=on`, per-host worker/gather. Twilight uses post-rest **172** (not soft **166**); its CLUSTER **9.2** still sits under PG18 XL **170** — see revisit note below.
 
 ## Siren version comparison
 
@@ -125,21 +125,31 @@ Hands-on on **siren** (review host). Do not densify; one clean CBC set per cell 
 
 **Twilight pre-AIO check:** set **167** done — PG17, gather **8** / maint **2**, `replica`/`fsync=on`, scale **400**, **/fury0**: selectr **13.1**, CLUSTER **9.8**. Vs **166** on **/fury1** (selectr **10.8** / CLUSTER **10.0**): scan shape matches siren; writes neutral across the drive split. **Enough** — no fury1 relocate. `cbc` DBs dropped; `TESTPORT` back on **5437**.
 
-**Twilight PG18 documentation (open):** full CBC @ **400**, `replica` / `fsync=on`, same OS face as the host-chart cells. People care about this cut; fill Ver/W/G with representative PG18 points rather than only the pre-AIO / PG19 bookends:
+**Twilight PG18 documentation — enough.** Full CBC @ **400**, `replica` / `fsync=on`. Stock → XL-default already fills the Ver/W/G cut; do not treat these as soft/suspicious:
 
 | Cell | Ver/W/G | Intent | Status |
 |------|---------|--------|--------|
 | T1 | **18/3/8** | stock `io_workers` + stock gather | **done** — set **168**. selectr **9.8**, VACUUM **10.1**, CLUSTER **10.5** |
-| T2 | **18/8/8** | XL / PG18-default worker size, gather held | **running** — set **170** |
-| T3 | **18/8/12** | same workers, mild gather bump | queued after T2 |
+| T2 | **18/8/8** | XL / PG18-default worker size, gather held | **done** — set **170**. selectr **10.9**, VACUUM **10.4**, CLUSTER **11.4** (wMB) — clean step up from stock |
+| T3 | **18/8/12** | XL workers + mild gather bump | **done** (optional) — set **171**. selectr **10.4**, VACUUM **9.7**, CLUSTER **11.1** — flat/soft vs **170**; gather bump not needed |
 
 Do not chase twilight **12/16** or denser PG18 ladders here — that is what siren’s hole-fill is for on the review host.
 
-**Twilight PG19 revisit (open):** set **166** (iomax 12 / iomin 6 / gather 8) posted CLUSTER **10.0**, below PG18 stock **18/3/8** set **168** CLUSTER **10.5**. That ordering is not credible for a tuned PG19 vs stock PG18 on the same box — more likely **SSD internal-fragmentation slowdown** on `/fury1` after the long selectr sweep march that day (suspicious soft cells on the tail). After the PG18 documentation series finishes: `pgbent_tune` (trim), then one clean durable CBC @ **400** on PG19 with the host tune (iomax 12 / iomin 6 / gather 8). Replace **166** on the host chart / Ver/W/G cut if the re-run moves.
+**Twilight PG19 revisit (done):** set **172** (same host tune as **166**: iomax **12** / iomin **6** / gather **8** / mpm **8**). selectr **10.9**, VACUUM **10.6**, CLUSTER **9.2**. Writes recovered vs soft **166** (VACUUM **8.4**→**10.6**, CTAS **7.7**→**10.9**); CLUSTER did **not** — still below PG18 **170** (**11.4**) and even below soft **166** (**10.0**). Frag was real on the write-heavy build stages; the CLUSTER gap vs PG18 is not explained away by that day alone. Prefer **172** over **166** for the host chart / Ver/W/G cut. **PG18 cells stay.**
+
+**Twilight PG19 CLUSTER hunt (running):** selectr/VACUUM are already good on **172**; need a better CLUSTER high score. Siren’s win was gather (**16** → CLUSTER **12.5** vs gather **8** → **10.6**), and twilight PG19 has only run gather **8** clean. Two full CBC @ **400** cells (no CLUSTER-only shortcut): **12/12** then **12/16** (iomax/gather; iomin **6**, mpm **8** held). Log `/tmp/twilight-pg19-cluster-hunt.log`.
 
 ### Next after Linux calibration: Darwin / Mac CBC (Abbey)
 
-Immediate follow-on once the Linux submission graphs are settled. Prior Mac CBC was opaque; with the I/O-tier map and sorting trivia in hand it should be readable. Expect peaks against the **~7 GB/s** internal-drive ceiling (not the ~14 GB/s Linux NVMe story). Metrics differ too (`disk0_MB/s` combined, no `aqu-sz`). Dedicated `cbc` DB + `cbc_data` should help cleanup the same way as Linux.
+Immediate follow-on once the Linux submission graphs are settled. Prior Mac CBC was opaque; with the I/O-tier map and sorting trivia in hand it should be readable. Metrics differ too (`disk0_MB/s` combined, no `aqu-sz`). Dedicated `cbc` DB + `cbc_data` should help cleanup the same way as Linux.
+
+**Drive ceiling (Abbey M4 Max 2 TB):** lab Blackmagic on Abbey lands around **6738 MB/s** sequential — the figure to expect for this SKU (not ~7 GB/s, not the ~14 GB/s Linux PCIe 5.0 story). The MacRumors “Mac SSD Performance” heatmap agrees on the Pro/Max **2 TB** band: SEQ1M QD8 reads sit ~**6.6 GB/s** across M1–M3 Pro/Max (e.g. 6592 / 6691 / 6682); the M4 Pro/Max 2 TB cell is blank in that grid, so Abbey’s Blackmagic number fills it. Same charts show **writes outrunning reads** on the big internals (SEQ QD8 write often **7.5–8+ GB/s** where read is ~6.6), which is normal for **SLC-reserve** designs. Cache size for this model is often quoted around **~48 MiB SLC** — weak sourcing; order-of-magnitude only. That tiny, unobservable pool is why long marches soften and why trim/cooldown matter (see method notes). Source thread: [Mac Studio M4 Max and SSD Drive Speed](https://forums.macrumors.com/threads/mac-studio-m4-max-and-ssd-drive-speed.2453068/page-2).
+
+![Mac SSD performance heatmaps (seq/random, QD1/QD8) by capacity and Apple Silicon class]({{ '/images/m4-ssd-performance-macrumors.png' | relative_url }})
+
+**Thunderbolt 5 external does not raise that ceiling (one link).** Spec storage path is still PCIe Gen4 ×4 (~64 Gbps → ~6–7 GB/s after overhead); published Mac TB5 enclosure runs (Acasis / Satechi / UGREEN + Gen4–Gen5 blades) cluster in the same **~6.0–6.5 GB/s** Blackmagic band, with rare Amorphous/ATTO spikes near **7 GB/s** — not the ~10 GB/s link marketing number, and not a Linux PCIe 5.0 internal story. Lab confirmation: **friday** (M4 Max MBP, retired from the farm) + **UGREEN 80 Gbps Thunderbolt 5** enclosure (vendor **7000 MB/s** claim / **~6600 MB/s** expected) + lab **SK41 2TB** (rated **7,000 / 6,500** on PCIe 4 hosts) never reached that full SK41 Blackmagic class over TB5; OSM set **2** (`OSM SK41`, tests **32**/**33**, 2025-06) vs set **3** internal **AP2048Z** (test **34**, same week) landed in the same multi-hour neighborhood (SK41 ~5.8 h class, internal ~5.6 h) — useful for capacity / SLC sustainability, not for beating the Mac fabric sequential mark. Same UGREEN+SK41 kit is on-hand now on an **M1 Pro** (enumerates as “Thunderbolt 5 M.2 SSD” but link is **USB4 / 40 Gb/s** — not Abbey’s TB5 path).
+
+**Due diligence on Abbey: dual-TB5 RAID 0 (CBC, not OSM).** A single external (or the internal ~6.6 GB/s SKU mark) is not enough for this project’s platform-review bar on M4 Max Postgres I/O — readers will ask whether the Mac is “slow storage” or “one pipe.” Abbey’s **four rear TB5 ports** can host two enclosures on separate controllers; Disk Utility **RAID Assistant → Striped (RAID 0)** (or SoftRAID) is the cell that should clear **~10 GB/s** Blackmagic-class sequential if the host can aggregate. Run the three storage faces with **CBC `selectr`** (same calibrated seq-scan instrument as the Linux map) — OSM is the wrong tool for a ceiling check (hours, write/SLC-heavy, hard to iterate). Prove Postgres against (1) internal fabric, (2) one TB5 link, (3) two-link RAID 0. Front USB‑C is 10 Gb/s only — both legs on **rear TB5**. RAID 0 is scratch/fragile (one member death loses the volume); throughput upper bound, not the durable farm disk. **Kit gap:** one UGREEN 80 Gbps + SK41 on hand; **second UGREEN** arrives **Saturday**. Siren’s OSM/results **SK41** is pulled and in the **spares pile** — second stripe blade ready when the enclosure lands.
 
 **Abbey (M4 Max, 128 GB) PG18 plan** — Court-shaped selectr sweeps first, then a host-chart CBC peer:
 
@@ -148,11 +158,11 @@ Immediate follow-on once the Linux submission graphs are settled. Prior Mac CBC 
 3. Worker ladder default `3 6 8 10 12 16 24 32`; gather ladder `2 4 8 12 16` (Court 42/46 shape). No `pgbent_tune` on Darwin (`SKIP_TUNE=1`).
 4. **Host-chart CBC @ 400** after the sweeps — full pipeline (same shape as court/siren/twilight cells), durable face, worker/gather from the winning tier-0 map. Scale **400** so Abbey sits on the same SELECT + CLUSTER chart as the Linux systems. Mac already dominated some memory tests; this cell is where the platform’s **I/O tax** shows.
 
-Run tier 0 first (published peer for Relations / scatter), then repeat with tier 1, then the **400** full CBC.
+Tier **0** done (Abbey set **36**, `pg_ctl`): worker ladder climbed through **32** to selectr **~6.3 GB/s** (~**94%** of the **6738 MB/s** Blackmagic-class ceiling); gather at iow=32 was flat (~6.28–6.31). M4 Max here is **12P + 4E = 16** cores — Darwin also tends not to give any single process too much I/O time, so saturating may want on the order of **~2 I/O workers (and gatherers) per core**, which matches why 32 still won. Tier **1** **done** — set **37** (`brew services`): same shape or slightly better, peak **~6.4 GB/s** at iow **32** / gather flat (~6.38–6.41) — brew does **not** soft-cap the selectr peak the way the Relations clamp story suggested. Host-chart CBC @ **400** **done** under **brew** (set **38**, `iow32` / gather **8**, `SKIP_TUNE=1`): selectr **6.32**, select-max **6.11**, INDEX **6.28**, CLUSTER **5.06**, VACUUM **1.40**, CTAS **4.81** (`disk0` combined GB/s) — scan near the Blackmagic ceiling; VACUUM still shows the ~1–2 GB/s backend write tax. **Tier-0 peer running** — same knobs via `pg_ctl` (brew stopped); hypothesis that VACUUM is where the LaunchAgent I/O clamp hits CBC hard. Log `/tmp/abbey-cbc-400-pgctl.log`.
 
 ### After the version map: champion host → filesystem face
 
-Follow version×worker (and hardware upgrades) until the **highest-throughput Linux system** is identified — likely **siren + SK51 + 9950X** until a larger pending server lands. That champion is the right edge for **filesystem** diligence (not fio): people otherwise pick FS from simple tests. Mac CBC can run in parallel with waiting on that champion; it does not block the FS face.
+Follow version×worker (and hardware upgrades) until the **highest-throughput Linux system** is identified — likely **siren + SK51 + 9950X** until the **ProArt X870E Creator** box (9950X + farm-known spares such as T705 / FireCuda) lands — see [Farm disks]({{ '/platform/disks/' | relative_url }}) § Live on the farm. That champion is the right edge for **filesystem** diligence (not fio): people otherwise pick FS from simple tests. Mac CBC can run in parallel with waiting on that champion; it does not block the FS face.
 
 Minimum FS comparison on that host — **three scores** per filesystem:
 
@@ -164,6 +174,7 @@ That is a deliberate thin cut of the durability axis (two OSM faces, not all fou
 
 ## Method notes
 
+- **Backend vs disk peaks:** on these lab boxes a Postgres backend itself rarely sustains much over **~2 GB/s** process I/O in `htop` (tops around **~2.05 GB/s**) — same ceiling for **VACUUM** and **CLUSTER**. Twilight CBC `CLUSTER` “fast seconds” look like ~**0.7 GB/s read + ~0.7 GB/s write ≈ 1.4 GB/s** on the `CLUSTER` PID. Stage peaks well above that (multi‑GB/s `*_wMB/s`) are mostly **cached writes flushing in bulk** (checkpointer / walwriter / kernel writeback), not the backend streaming that rate. Same idea already in [cbc.md]({{ '/workloads/cbc/' | relative_url }}) (“peak seconds are not stage rates” / CTAS write bursts). Read `test_metrics` disk peaks as drive+cache behavior; do not equate them to single-backend throughput.
 - **Size margin:** 2× RAM already evades caching for these scans; 3–4× is usual overkill at the top of the range. Do not restart a run to hit an exact GB target.
 - **Priming:** after CLUSTER (or any rewrite with data checksums on), the first heap-touching scan may set hint bits and write; keep that cell out of the comparison grid. Prefer priming with `selectr`, not post-index `t02` (bitmap path).
 - **Stopping a face:** the medium grid is mapped and the hotspot plateaus under denser spacing, or the edge expansion confirms the boundary. No absolute GB/s target.

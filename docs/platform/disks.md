@@ -14,6 +14,26 @@ One-time history summary (not kept current): OSM peak disk R/W by x86 CPU across
 
 That Gen5 handoff was messy. The [PG17 write-up](https://www.crunchydata.com/blog/loading-the-world-openstreetmap-import-in-under-4-hours)’s ~11 GB/s spike was the **i9-14900K** on T705 — then the chip’s voltage failure hit just as PCIe 5.0 drives arrived, when those clocks mattered most. The 14900K left the farm mid-evaluation and is omitted from the x86 series. The nearby PG17 peak still drawn here is the **i5-13600K** just under 11 GB/s: close for shape, not the same run, and a weaker host for pushing Gen5.
 
+## Live on the farm
+
+Manual snapshot of what each active host boots / benchmarks on today (not derived from `server_disk` history). Spares and pending kits are called out so salvage plans stay visible.
+
+| Host | CPU / class | Boot disk | Bench disk(s) | Notes |
+|------|-------------|-----------|---------------|-------|
+| **siren** | R9 9950X · Linux x86 | **INTEL SSDPEKNW020T8** 2 TB (`/data` for PG17 results) | **SK51 2TB** | Bench is the SK51. PG17 results DB on boot **`/data`**.|
+| **twilight** | i5-13600K · Linux x86 | **Inland Performance 2TB** (Phison **EGFM11.0**) | **Fury G5 4TB** ×3 (`/fury0`, `/fury1`, `/fury2`) | Boot is the old rising workhorse — no clean `smartctl` model string; identify by EGFM11.0 firmware. `/fury0` and `/fury1` are the Gen5 bench pair; **`/fury2` is the same SKU linked at PCIe 4.0** (slot/link limit — not a Gen5 path). |
+| **court** | DGX Spark (Grace) · Linux arm64 | single drive | **Samsung MZALC4T0HBL1** 3.7 TB | OEM Spark NVMe; interrupt-coalescing story — see [NVMe coalescing]({{ '/platform/nvme-coalescing/' | relative_url }}). |
+| **abbey** | M4 Max Studio · Darwin | single drive | **Apple AP2048Z** 2 TB (internal) | Seq ceiling ~**6738 MB/s**. Pending due-diligence: dual **UGREEN 80 Gbps TB5** + **SK41** RAID 0 on rear TB5 (one enclosure+SK41 on hand; need a second of each). |
+| **decade** | M1 Pro · Darwin | single drive | **Apple AP1024R** 1 TB (internal) | Lab laptop. UGREEN+SK41 often parked here at **USB4 / 40 Gb/s** (not Abbey TB5 speeds). |
+
+**Offline / retired (disk stamps still in results):** **rising** (offline — disk history backfilled from set names). Rising’s named eras included both **Rocket** and **Inland**; Inland is now **twilight’s boot** (EGFM11.0), so the missing **Sabrent Rocket 4 Plus 2TB** is almost certainly still inside rising — confirm when that box is opened. **friday** (M4 Max MBP, retired — was **AP2048Z**; ran the UGREEN+SK41 OSM peer).
+
+**Spares pile (on hand, not mounted as a live host disk):** **Crucial T705 2TB** (PCIe **5.0**); **FireCuda 530 4TB** (PCIe **4.0**); Seagate **“Lightsaber” 530 2TB** (PCIe **4.0** — likely a **boot** disk for a pending host); **SK41 2TB** (pulled from siren — waiting on second UGREEN for Abbey dual-TB5 stripe). Same families as the catalog rows below — available for swap / A/B without buying new. These are also the expected **first disks** for pending farm bring-ups (known history, not mystery retail blades).
+
+**Recycle first.** Current SSD pricing is a reason to stretch inventory bought **before** the boom, not restock every new chassis. The **Fury G5** blades and the twilight **RAM** bump were loaded in **July 2025**; pending hosts should draw from that stock, the T705 / FireCuda spares, and salvages (siren SK41 → Abbey TB5, etc.) before any new unlabeled retail SSD.
+
+**Pending hosts (disk populate from spares / moves):** **Asus ProArt X870E Creator WiFi** is the board on deck for the **9950X** (Siren stays on the **9600X** until that box is up). That Creator build is the “larger pending server” for Gen5 NVMe headroom (including a proper home for the Fury array / expander path twilight’s Aero G could not fully bifurb). Additional boards in the shuffle (Prime Z790-V, Prime X670-P, etc.) get farm-known drives from this pile and from salvages — not a fresh unlabeled SSD purchase for each chassis.
+
 ## Catalog
 
 NVMe (and one RAID) devices that appear in `tests.server_disk` / set names on the pgbent farm. **Rated** speeds are manufacturer sequential claims for the capacity used here — marketing ceilings, not Postgres throughput. Labels in the results DB are short report names; `dmirow` sometimes stamps a longer string that gets trimmed.
@@ -33,18 +53,20 @@ Later — **PG17 / T705 Gen5** ([Crunchy, Nov 2024](https://www.crunchydata.com/
 | Farm label | Product | PCIe | Rated seq. read / write | First | Last | Notes |
 |------------|---------|------|-------------------------|-------|------|-------|
 | **Intel 750p** | Intel SSD 750 Series **AIC** 1.2 TB | **3.0** ×4 | **2,500 / 1,200** MB/s | 2020-08-25 | 2021-03-08 | Early rising card (HHHL AIC, not U.2). Every “Intel” / “Intel 750” set is this drive. |
-| **Inland Performance 2TB** | Inland Performance / “Inland 4.0” (Phison E16 + DRAM; dmirow `EGFM11.0`) | **4.0** ×4 | **5,000 / 4,300** MB/s ([Hardware Corner](https://www.hardware-corner.net/ssd-database/Inland-Performance/)) | 2020-09-05 | 2023-06-08 | Rising workhorse; first PCIe **4.0** on the farm (“Inland 4.0” in set names). First published results: [PG13 on Ubuntu](https://www.crunchydata.com/blog/postgresql-13-upgrade-and-performance-check-on-ubuntu). Not the retail **Inland Platinum** Gen3 QLC SKU. |
-| **Sabrent Rocket 4 Plus 2TB** | Sabrent Rocket 4 Plus 2 TB | **4.0** ×4 | **7,100 / 6,600** MB/s | 2022-02-24 | 2022-08-25 | Rising. Set names say Rocket / Rocket Plus / Rocket 4 Plus / Rocket 2TB — all this drive, not an original Rocket. |
-| **SK41 2TB** | SK hynix Platinum **P41** 2 TB | **4.0** ×4 | **7,000 / 6,500** MB/s | 2022-10-30 | 2025-07-08 | Siren and twilight (and a few friday remote labels). |
-| **Crucial T705 2TB** | Crucial T705 2 TB | **5.0** ×4 | **14,500 / 12,700** MB/s | 2024-08-16 | 2025-10-09 | First Gen5; published PG17 disk story ([Crunchy](https://www.crunchydata.com/blog/loading-the-world-openstreetmap-import-in-under-4-hours)). See chart note above. |
-| **FireCuda 530 4TB** | Seagate FireCuda 530 4 TB | **4.0** ×4 | **~7,300** MB/s read (farm note) | 2025-03-26 | 2025-06-25 | Short siren era (2025). |
+| **Inland Performance 2TB** | Inland Performance / “Inland 4.0” (Phison E16 + DRAM; dmirow `EGFM11.0`) | **4.0** ×4 | **5,000 / 4,300** MB/s ([Hardware Corner](https://www.hardware-corner.net/ssd-database/Inland-Performance/)) | 2020-09-05 | 2023-06-08 | Rising workhorse; first PCIe **4.0** on the farm (“Inland 4.0” in set names). First published results: [PG13 on Ubuntu](https://www.crunchydata.com/blog/postgresql-13-upgrade-and-performance-check-on-ubuntu). Not the retail **Inland Platinum** Gen3 QLC SKU. Now **twilight boot** (identify via EGFM11.0 when `smartctl` model is blank). |
+| **Sabrent Rocket 4 Plus 2TB** | Sabrent Rocket 4 Plus 2 TB | **4.0** ×4 | **7,100 / 6,600** MB/s | 2022-02-24 | 2022-08-25 | Rising-era bench drive. Set names say Rocket / Rocket Plus / Rocket 4 Plus / Rocket 2TB — all this drive, not an original Rocket. **Whereabouts:** not in live/spares; rising also ran **Inland**, and that Inland is now twilight boot — so Rocket is almost certainly still in **rising** (offline). |
+| **SK41 2TB** | SK hynix Platinum **P41** 2 TB | **4.0** ×4 | **7,000 / 6,500** MB/s | 2022-10-30 | 2025-07-08 | Former siren/twilight bench; siren copy moved to boot **`/data`**, blade pulled to **spares** (waits second UGREEN for Abbey TB5 stripe). friday set **2** ran a blade in a **UGREEN 80 Gbps Thunderbolt 5** enclosure (7000 claim / ~6600 expected) — Blackmagic stayed below the PCIe 4 rating (TB5 storage ceiling ~6–6.5 GB/s). |
+| **Crucial T705 2TB** | Crucial T705 2 TB | **5.0** ×4 | **14,500 / 12,700** MB/s | 2024-08-16 | 2025-10-09 | First Gen5; published PG17 disk story ([Crunchy](https://www.crunchydata.com/blog/loading-the-world-openstreetmap-import-in-under-4-hours)). See chart note above. Now in the **spares pile**. |
+| **FireCuda 530 4TB** | Seagate FireCuda 530 4 TB | **4.0** ×4 | **~7,300** MB/s read (farm note) | 2025-03-26 | 2025-06-25 | Short siren era (2025). Now in the **spares pile**. |
+| **Lightsaber 530 2TB** | Seagate FireCuda / “Lightsaber” **530** 2 TB | **4.0** ×4 | same 530 family | — | — | Spares pile; expected **boot** disk for a pending bring-up (not a current `server_disk` stamp). |
 | **SK51 2TB** | SK hynix Platinum **P51** 2 TB | **5.0** ×4 | **14,700 / 13,400** MB/s | 2025-06-28 | 2026-11-18 | Current siren disk. |
-| **Fury G5 4TB** | Kingston FURY Renegade **G5** 4 TB | **5.0** ×4 | **14,800 / 14,000** MB/s | 2025-10-15 | 2026-11-19 | Current twilight disk. |
+| **Fury G5 4TB** | Kingston FURY Renegade **G5** 4 TB | **5.0** ×4 (twilight `/fury0`/`/fury1`); **`/fury2` linked at 4.0** | **14,800 / 14,000** MB/s (Gen5 rating) | 2025-10-15 | 2026-11-19 | Twilight has **three**: Gen5 bench pair plus `/fury2` (same SKU, PCIe **4.0** slot/link — often planet / bulk scratch). |
 
 ## Other farm storage
 
 | Farm label | What it was | PCIe | Rated / note | First | Last |
 |------------|-------------|------|--------------|-------|------|
+| **INTEL SSDPEKNW020T8** | Intel **660p** 2 TB (siren OS / boot) | **3.0** ×4 | boot only — not a `server_disk` bench stamp | — | — |
 | **IronWolf 510x4** | 4× ~512 GB Seagate IronWolf **510** on a PCIe passthrough RAID controller (**2 TB** total). Single 480 GB IronWolf 510: up to **~2,650 / 600** MB/s; aggregate depends on the RAID card. | **3.0** ×4 per drive | short rising window | 2021-05-13 | 2021-05-17 |
 | **Apple AP1024R** | decade internal Apple SSD (dmirow sometimes `APPLE SSD … - AppleAPFSMedia`) | Apple fabric | not a PCIe-generation story in the Linux sense | 2021-10-29 | 2025-12-02 |
 | **Apple AP2048Z** | abbey / friday (and occasional remote stamps) | Apple fabric | same | 2025-01-23 | 2026-11-20 |
