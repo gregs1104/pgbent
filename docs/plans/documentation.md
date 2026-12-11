@@ -107,7 +107,7 @@ The point of naming SELECT / select-64 / ClickBench / OSM / CBC on the board is 
 | **dur** | **two** points today: `replica`/`fsync=on` (host-chart) and `minimal`/`fsync=off` (fast extras). Room to grow to **four** later (OSM-style durability set) without changing the face |
 | **par** | ordered Ver/W/G ladder (e.g. `17/-/8` · `18/3/8` · `18/8/8` · `19/12/8` · `19/12/16` …); board label stays **par**, ladder detail as today in `reports/cbc-vwg.py` |
 
-Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`.
+Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par; twilight durable-only so far).
 
 Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
 
