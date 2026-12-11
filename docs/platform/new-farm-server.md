@@ -61,25 +61,23 @@ Until this lands, agent SSH can inventory and edit world-readable files, but can
 
 ## 2. Packages (second stage — after apt is idle)
 
-**Do not** run `apt` in the same breath as first login on a fresh Ubuntu image. `unattended-upgrades` / update-notifier usually holds the dpkg lock for a long stretch; `apt-get install` then fails or blocks forever. Get **remote control** working first (§1 / stage 1 of `bootstrap-farm-host`), then install packages when the lock is free:
+**Do not** run `apt` in the same breath as first login on a fresh Ubuntu image. `unattended-upgrades`, `apt.systemd.daily`, and often **PackageKit / update-notifier** squat on the dpkg lock and may **never** finish on their own during onboard. Get **remote control** working first (§1), then **stop the squatters** and install — stage `packages` of `bootstrap-farm-host` does that (disable/mask unattended-upgrades + apt-daily, stop PackageKit, `dpkg --configure -a`, then apt):
 
 ```bash
-# wait until this is quiet
-ps aux | egrep 'apt|dpkg|unattended' | grep -v egrep
-
 sudo ./util/bootstrap-farm-host packages
-# or by hand:
+# or by hand after clearing locks:
+sudo systemctl disable --now unattended-upgrades
+sudo systemctl mask apt-daily.service apt-daily-upgrade.service
+sudo systemctl stop packagekit; sudo systemctl disable packagekit
+sudo dpkg --configure -a
 sudo apt-get update
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-dateutil sysstat lm-sensors ipmitool \
   linux-tools-common linux-tools-generic \
-  nvme-cli smartmontools gnuplot
-# optional but useful on server boards:
-sudo apt-get install -y rasdaemon
-sudo systemctl enable --now rasdaemon
+  nvme-cli smartmontools gnuplot rasdaemon
 ```
 
-Smoke: `python3 -c 'import dateutil; print(dateutil.__version__)'` and `sensors`.
+Smoke: `python3 -c 'import dateutil; print(dateutil.__version__)'` and `sensors`. Re-enable unattended-upgrades later if you want them on a farm DUT.
 
 macOS uses `./util/setup-python` instead of distro dateutil — see [Setup]({{ '/setup/#python-for-collectors' | relative_url }}).
 
@@ -163,16 +161,13 @@ Record anything that can impersonate a software regression:
 | Item | Status |
 |------|--------|
 | Agent SSH (`gsmith`, `id_ed25519_super`) | done |
-| Passwordless sudo for `gsmith` | **blocked** — `sudo /tmp/bootstrap-farm-host` (stage 1 only) |
-| `python3-dateutil` | missing — stage `packages` when apt idle |
-| `ipmitool` / `rasdaemon` | not installed (`/dev/ipmi0` exists) |
-| `/usr/local/bin/pgbent_*` | later — after farm-sync; May checkout predates helpers |
-| `results` database | **missing** — after current checkout + `sudo … pgbent` |
-| `pgbent` checkout | present but **May 2026** — farm-sync pull before helpers |
-| `DISKLIST` / `SUDODATA` | still stock until edited |
-| Stability | Ubuntu 26.04; silent power-offs under heavy pgbench; low-noise cooling; see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
-
-Once §1 is done, continue from §2 on `super` and keep this table updated.
+| Passwordless sudo for `gsmith` | done (stage 1) |
+| Packages (`dateutil`, `ipmitool`, …) | done — cleared unattended-upgrades/PackageKit squatters first |
+| `/usr/local/bin/pgbent_*` + postgres sudoers | done |
+| `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
+| `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
+| `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |
+| Stability | Ubuntu 26.04; silent power-offs under heavy pgbench; low-noise cooling; IPMI SEL has entries — see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
 
 ## Bootstrap (after SSH works)
 

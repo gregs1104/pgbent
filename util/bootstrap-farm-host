@@ -92,13 +92,36 @@ stage_remote() {
   echo "See docs/platform/new-farm-server.md"
 }
 
+clear_apt_squatters() {
+  # Fresh Ubuntu desktop/server images leave unattended-upgrades / PackageKit
+  # holding the dpkg lock indefinitely — waiting is not enough; stop them.
+  echo "=== clear apt squatters (unattended-upgrades / PackageKit) ==="
+  systemctl stop unattended-upgrades.service 2>/dev/null || true
+  systemctl stop apt-daily.service apt-daily-upgrade.service 2>/dev/null || true
+  systemctl kill --kill-who=all unattended-upgrades.service 2>/dev/null || true
+  killall -9 unattended-upgrade 2>/dev/null || true
+  killall -9 apt.systemd.daily 2>/dev/null || true
+  systemctl stop packagekit 2>/dev/null || true
+  killall update-notifier 2>/dev/null || true
+  # If we interrupted dpkg mid-unpack, finish configuration before apt install.
+  if apt_lock_busy || pgrep -x dpkg >/dev/null 2>&1; then
+    killall -9 dpkg 2>/dev/null || true
+    sleep 1
+  fi
+  dpkg --configure -a || true
+  # Keep them from re-squatting during onboard (re-enable later if desired).
+  systemctl disable --now unattended-upgrades.service 2>/dev/null || true
+  systemctl mask apt-daily.service apt-daily-upgrade.service 2>/dev/null || true
+  systemctl disable packagekit 2>/dev/null || true
+}
+
 stage_packages() {
   echo "=== stage 2: packages (apt) ==="
+  clear_apt_squatters
   if apt_lock_busy; then
-    echo "apt/dpkg lock is busy — typical on a fresh Ubuntu install." >&2
-    echo "Wait for unattended-upgrades / update-notifier to finish, then retry:" >&2
-    echo "  sudo $0 packages" >&2
-    echo "Check with:  ps aux | egrep 'apt|dpkg|unattended' | grep -v egrep" >&2
+    echo "apt/dpkg lock still busy after clearing squatters." >&2
+    echo "Check:  ps aux | egrep 'apt|dpkg|unattended|packagekit' | grep -v egrep" >&2
+    echo "Then:   sudo $0 packages" >&2
     exit 1
   fi
 
@@ -120,6 +143,7 @@ stage_packages() {
   echo
   echo "Stage 2 done. If pgbent is not current yet, farm-sync/clone, then:"
   echo "  sudo $0 pgbent"
+  echo "Note: unattended-upgrades / apt-daily were disabled for onboard; re-enable if you want them."
 }
 
 stage_pgbent() {
