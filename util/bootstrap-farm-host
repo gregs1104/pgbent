@@ -1,0 +1,72 @@
+#!/bin/bash
+# One-shot interactive bootstrap for a new Linux farm DUT.
+# Run as gsmith on the host (will prompt for sudo password once).
+# Docs: docs/platform/new-farm-server.md
+set -euo pipefail
+
+if [ "$(id -un)" = "postgres" ]; then
+  echo "run as the login user (gsmith), not postgres" >&2
+  exit 1
+fi
+
+PGBENT="${PGBENT:-/var/lib/postgresql/pgbent}"
+if [ ! -d "$PGBENT" ]; then
+  echo "missing checkout at $PGBENT — clone pgbent there as postgres first" >&2
+  exit 1
+fi
+
+echo "=== passwordless sudo for $(id -un) ==="
+echo "$(id -un) ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/"$(id -un)"
+sudo chmod 440 /etc/sudoers.d/"$(id -un)"
+sudo -n true
+
+echo "=== packages ==="
+sudo apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+  python3-dateutil sysstat lm-sensors ipmitool \
+  linux-tools-common linux-tools-generic \
+  nvme-cli smartmontools gnuplot rasdaemon || \
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+  python3-dateutil sysstat lm-sensors ipmitool \
+  nvme-cli smartmontools gnuplot
+sudo systemctl enable --now rasdaemon 2>/dev/null || true
+
+echo "=== install pgbent_* helpers ==="
+sudo cp "$PGBENT"/util/pgbent_tune \
+        "$PGBENT"/util/pgbent_setra \
+        "$PGBENT"/util/pgbent_drop_caches \
+        "$PGBENT"/util/pgbent_powermon \
+        "$PGBENT"/util/pgbent_perf \
+        /usr/local/bin/
+sudo chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
+  /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
+  /usr/local/bin/pgbent_perf
+sudo tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon
+postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_perf
+EOF
+sudo chmod 440 /etc/sudoers.d/postgres
+
+echo "=== results + pgbench databases ==="
+sudo -u postgres bash -lc "
+  cd '$PGBENT'
+  createdb results 2>/dev/null || true
+  psql -v ON_ERROR_STOP=1 -f init/resultdb.sql -d results
+  createdb pgbench 2>/dev/null || true
+  psql -d results -c 'SELECT count(*) AS metrics_info_rows FROM metrics_info;'
+"
+
+echo "=== smoke helpers ==="
+python3 -c 'import dateutil; print("dateutil", dateutil.__version__)'
+sudo -u postgres sudo -n /usr/local/bin/pgbent_tune info | head -20
+sudo -n ipmitool sel info 2>/dev/null | head -10 || echo "(ipmitool sel needs BMC access — check later)"
+
+echo
+echo "Bootstrap done. Next (agent or you):"
+echo "  - farm-sync pull pgbent; keep config/params delta"
+echo "  - set SUDODATA=1 and DISKLIST=… in tracked config"
+echo "  - ./pgsysinfo ; short pgbench ; ./newset 'smoke — <host> online'"
+echo "See docs/platform/new-farm-server.md"

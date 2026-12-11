@@ -7,6 +7,8 @@ nav_order: 3
 
 # Setup
 
+Adding a machine to the **lab farm** (agent SSH, sudo helpers, results DB, tracked `config` delta) is documented separately: [New farm server]({{ '/platform/new-farm-server/' | relative_url }}).
+
 * Install GNUplot.
 
 * Create databases for your test and for the results::
