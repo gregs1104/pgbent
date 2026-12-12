@@ -30,6 +30,7 @@ One plotting stack reading from the results database, without time-averaging awa
 - Graphs for buffers/checkpoints throughout a run
 - Fix static scale/client lists in `rates_webreport`
 - Fix zombie files when a benchmark crash leaves OS stats processes behind
+- **Power collector orphans (fixed 2026-12-12):** nested `sudo turbostat` + `Defaults use_pty` left PPID-1 `pgbent_powermon`/`turbostat` piles across cells on **super**. Fix: no nested sudo when already root, `pgbent_powermon stop` after `kill_pg`, sudoers `!use_pty` for powermon
 
 ## References
 

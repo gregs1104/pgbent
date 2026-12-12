@@ -488,6 +488,10 @@ fi
 
 if [ "$SUDODATA" -eq "1" ]; then
   ../../../kill_pg "${POWERSTAT}"
+  # Nested sudo turbostat / use_pty can leave PPID-1 orphans after kill_pg.
+  if [ -x /usr/local/bin/pgbent_powermon ]; then
+    sudo -n /usr/local/bin/pgbent_powermon stop 2>/dev/null || true
+  fi
 fi
 
 # max_dirty has to be a valid integer value

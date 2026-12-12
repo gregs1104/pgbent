@@ -9,6 +9,8 @@
 # sudo puts the command in its own session, outside this process group.
 # sudo relays SIGTERM to that command, but it cannot relay SIGKILL, so a
 # SIGKILL-only kill leaves the root script looping forever with PPID 1.
+# Farm sudoers sets Defaults!/usr/local/bin/pgbent_powermon !use_pty, and
+# benchwarmer also runs `pgbent_powermon stop` after this to mop turbostat orphans.
 
 import os
 import signal

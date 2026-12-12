@@ -3,6 +3,10 @@
 # Collect server power info you can only grab as root.
 # Supports Linux (x86_64, some aarch64) and MacOS Darwin.
 #
+# Usage:
+#   pgbent_powermon          # run collector (stdout = samples)
+#   pgbent_powermon stop     # reap leftover collectors / turbostat / powermetrics
+#
 # Suggested install directory is /usr/local/bin
 #
 # Linux:
@@ -14,14 +18,54 @@
 #    logout
 #    sudo cp /tmp/pgbent_powermon /usr/local/bin/
 #    sudo sh -c "echo \"postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_powermon\" >> /etc/sudoers.d/postgres"
+#    # Prefer Defaults!/usr/local/bin/pgbent_powermon !use_pty so kill_pg can
+#    # SIGTERM the collector; benchwarmer also runs: sudo pgbent_powermon stop
 #
 # Mac:
 # Use 'sudo visudo' and add a line like this for the user you are running as:
 #    postgres ALL = (ALL) NOPASSWD: ALL
 #
 
+# Reap orphans that escaped kill_pg (nested sudo turbostat / use_pty). Exclude
+# this stop process so pkill -f does not kill itself mid-run.
+if [ "${1:-}" = "stop" ]; then
+    self=$$
+    for pid in $(pgrep -f '/usr/local/bin/pgbent_powermon' 2>/dev/null || true); do
+        [ "$pid" = "$self" ] && continue
+        # Skip other stop invocations.
+        if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q ' pgbent_powermon stop'; then
+            continue
+        fi
+        kill "$pid" 2>/dev/null || true
+    done
+    pkill -f 'turbostat -S --quiet --interval 1' 2>/dev/null || true
+    pkill -f '/usr/bin/powermetrics -i 1000' 2>/dev/null || true
+    exit 0
+fi
+
 OS=`uname`
 ARCH=`uname -m`
+
+# Kill direct children on stop. Nested `sudo turbostat` (when already root via
+# timed-os-stats) used to escape kill_pg's process group under use_pty.
+cleanup() {
+    # Process-substitution / pipeline children of this shell.
+    for cpid in $(jobs -p 2>/dev/null); do
+        kill "$cpid" 2>/dev/null || true
+    done
+    pkill -P $$ 2>/dev/null || true
+}
+trap cleanup EXIT TERM INT HUP
+
+run_turbostat() {
+    # timed-os-stats already invokes this script under sudo — do not nest
+    # another sudo (that creates a separate pty session and orphans).
+    if [ "$(id -u)" -eq 0 ]; then
+        turbostat -S --quiet --interval 1
+    else
+        sudo turbostat -S --quiet --interval 1
+    fi
+}
 
 if [ "$OS" = "Linux" ] ; then
     # NVIDIA Grace telemetry via spark_hwmon (spbm)
@@ -61,9 +105,9 @@ if [ "$OS" = "Linux" ] ; then
         #
         # Instead run turbostat with no hide/show flags to ensure it never exits with an error.
 
-        # Start turbostat and pipe to a while loop to handle the first line specifically.
-        # This ensures our column mapping matches the runtime output.
-        sudo turbostat -S --quiet --interval 1 2>&1 | while read -r line; do
+        # Process substitution keeps turbostat a child of this shell (not only
+        # of a pipeline subshell) so cleanup/trap can reap it.
+        while read -r line; do
             # Normalize whitespace to single spaces for array loading
             read -ra fields <<< "$(echo "$line" | xargs)"
 
@@ -85,7 +129,7 @@ if [ "$OS" = "Linux" ] ; then
                 # echo the line through tr to keep it in the same pipe context.
                 echo "$line" | tr -s '[:blank:]' ',' | sed 's/^,//' | cut -d',' -f"$KEEP_POS"
             fi
-        done
+        done < <(run_turbostat 2>&1)
 
     else
         echo "Unsupported Linux architecture: $ARCH"
@@ -94,7 +138,11 @@ if [ "$OS" = "Linux" ] ; then
 
 elif [ "$OS" = "Darwin" ] ; then
     # MacOS Apple Silicon
-    sudo /usr/bin/powermetrics -i 1000 --samplers cpu_power -a1 --hide-cpu-duty-cycle
+    if [ "$(id -u)" -eq 0 ]; then
+        /usr/bin/powermetrics -i 1000 --samplers cpu_power -a1 --hide-cpu-duty-cycle
+    else
+        sudo /usr/bin/powermetrics -i 1000 --samplers cpu_power -a1 --hide-cpu-duty-cycle
+    fi
 
 else
     echo "Unsupported OS: $OS"

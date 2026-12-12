@@ -196,7 +196,10 @@ stage_pgbent() {
   chmod 755 /usr/local/bin/pgbent_tune /usr/local/bin/pgbent_setra \
     /usr/local/bin/pgbent_drop_caches /usr/local/bin/pgbent_powermon \
     /usr/local/bin/pgbent_perf
+  # !use_pty keeps pgbent_powermon in the collector process group so kill_pg
+  # can SIGTERM it; `pgbent_powermon stop` mops any turbostat that still escapes.
   tee /etc/sudoers.d/postgres >/dev/null <<'EOF'
+Defaults!/usr/local/bin/pgbent_powermon !use_pty
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_tune
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_setra
 postgres ALL = (ALL) NOPASSWD: /usr/local/bin/pgbent_drop_caches
