@@ -142,7 +142,52 @@ sudo pg_ctlcluster <N> main reload
 
 Create a role only if you want peer as `gsmith`; many DUTs just use `sudo -u postgres psql`.
 
-## 8. First smoke (before a study)
+## 8. Raise open-file limit (pgbench >1000 clients)
+
+Stock Ubuntu soft `nofile` is **1024**. pgbench opens about one FD per client (plus a few), so high-client sockets cells die before they start:
+
+```text
+pgbench: error: need at least 1027 open files, but system limit is 1024
+```
+
+That is an **RLIMIT_NOFILE** problem on the **pgbench process** (and, under load, soft limits on the postmaster), not `fs.file-max`. Farm boxes that push past ~1000 clients (e.g. **`super`** 256-thread SELECT) need both:
+
+1. **`/etc/security/limits.d/`** — so `sudo -u postgres` / SSH sessions get a higher soft+hard limit (`pam_limits` is already in `sudo` / `sshd` on Ubuntu).
+2. **systemd drop-in for `postgresql@.service`** — Ubuntu’s default soft `LimitNOFILE` for services is still 1024 even when hard is large; raise soft+hard so backends can hold the connections.
+
+```bash
+# as root (bootstrap-farm-host packages also writes these)
+sudo tee /etc/security/limits.d/99-pgbent-nofile.conf >/dev/null <<'EOF'
+# pgbench ~1 FD/client; stock soft nofile=1024 fails above ~1000 clients
+gsmith soft nofile 65536
+gsmith hard nofile 65536
+postgres soft nofile 65536
+postgres hard nofile 65536
+EOF
+
+sudo mkdir -p /etc/systemd/system/postgresql@.service.d
+sudo tee /etc/systemd/system/postgresql@.service.d/nofile.conf >/dev/null <<'EOF'
+[Service]
+LimitNOFILE=65536
+EOF
+sudo systemctl daemon-reload
+# restart each online cluster so postmasters pick up LimitNOFILE
+sudo systemctl restart postgresql@<N>-main
+```
+
+**Re-login (or open a new SSH session) after writing `limits.d`.** `pam_limits` applies at session start; an existing shell stays at soft **1024** even though the files are correct. Confirm in a **new** login:
+
+```bash
+ulimit -n                              # expect 65536 after re-login
+sudo -u postgres bash -lc 'ulimit -n'  # expect 65536
+# postmaster after restart:
+pid=$(pgrep -u postgres -n postgres | head -1)
+grep 'open files' /proc/$pid/limits
+```
+
+Also keep `max_connections` above the client grid (on **`super`**, `1200` is enough for a 1100-client probe). Raising `nofile` does not raise `max_connections`.
+
+## 9. First smoke (before a study)
 
 ```bash
 sudo -u postgres bash -lc '
@@ -159,7 +204,7 @@ Then a short sockets SELECT or whatever the host’s first study is. Do **not** 
 
 Finish notifications: [Setup § Finish notifications]({{ '/setup/#finish-notifications-optional-slack' | relative_url }}).
 
-## 9. Platform / stability notes (fill per host)
+## 10. Platform / stability notes (fill per host)
 
 Record anything that can impersonate a software regression:
 
@@ -167,6 +212,7 @@ Record anything that can impersonate a software regression:
 - Silent hard power-off under load (siren / **super** class) → prefer IPMI SEL + live `k10temp` before blaming the kernel
 - NIC power management (court: EEE + ASPM — [DGX Spark]({{ '/platform/dgx-spark/' | relative_url }}))
 - Which major holds **results** vs **test** clusters
+- Optional later: second-grain **IPMI fan RPM** collector (`ipmitool`) — park until a DUT has working IPMI *and* boring Full-Speed fans stop being enough (first candidate: **super**)
 
 ### `super` (2026-12-11) — in progress
 
@@ -179,7 +225,9 @@ Record anything that can impersonate a software regression:
 | `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
 | `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
 | `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |
-| Stability | Off after stress squeal at ~**80 °C+** with **FAN4/FAN6 not ramping** — suspect BIOS/fan-curve (prior owner) and/or rack power cable; see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
+| `MAX_WORKERS` | **`64`** (not auto/`nproc`) — half physical cores; desktop-trained auto is too worker-heavy here |
+| `nofile` / pgbench >1000c | done — `limits.d` + `postgresql@.service.d` → soft/hard **65536** (§8) |
+| Stability | FAN4/FAN6 Critical fixed by **reseating Arctic splitter/adapters**; under peak prepared SELECT (`-c 1024 -j 64`, scale 100) fans ~2.1–2.8k RPM, CPU temps **~43/39 °C**. Client sweep peaks near **1024** (~1.45M; lucky 1.50M); mild `-j 64` edge vs 128. See [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
 
 ## Bootstrap (after SSH works)
 

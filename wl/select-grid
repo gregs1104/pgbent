@@ -7,7 +7,7 @@
 
 SCRIPT="select"
 SETTIMES=3
-RUNTIME=60
+RUNTIME=90
 
 echo "SCRIPT=$SCRIPT "  > params
 echo "SETTIMES=$SETTIMES "  >> params

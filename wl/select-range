@@ -20,7 +20,7 @@
 #   MULTIS      default 0 1 2 3 4 5 8 10 20 40 100 (100 = high guardrail)
 #   SETCLIENTS  default "16 32"
 #   SETTIMES    default 1
-#   RUNTIME     default 60
+#   RUNTIME     default 90 (Phoronix / farm SELECT pin length)
 #   SKIPINIT    default 1
 #   SKIP_NEWSET default 0 — set 1 to append to the current set
 
@@ -31,7 +31,7 @@ cd "$(dirname "$0")/.."
 MULTIS="${MULTIS:-0 1 2 3 4 5 8 10 20 40 100}"
 SETCLIENTS="${SETCLIENTS:-16 32}"
 SETTIMES="${SETTIMES:-1}"
-RUNTIME="${RUNTIME:-60}"
+RUNTIME="${RUNTIME:-90}"
 SKIPINIT="${SKIPINIT:-1}"
 
 ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
