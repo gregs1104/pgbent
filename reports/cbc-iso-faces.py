@@ -2,9 +2,9 @@
 """CBC iso-cube faces as 2D GB/s heatmaps for one server (starter).
 
 Three faces:
-  write% × par  — stages × Ver/W/G
-  write% × dur  — stages × durability (minimal/off empty until data exists)
-  dur × par     — durability × Ver/W/G (score = cluster GB/s)
+  write% × parallel   — stages × Ver/W/G
+  write% × durability — stages × durability
+  durability × parallel — Ver/W/G (score = cluster GB/s)
 
 Input CSV columns: vwg,dur,stage,gbs,set
   MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-faces.py \\
@@ -24,7 +24,15 @@ from matplotlib.colors import Normalize
 REPO = Path(__file__).resolve().parents[1]
 OUT_DEFAULT = REPO / "docs" / "images" / "cbc-iso-faces-twilight.png"
 
-STAGES = ["selectr", "vacuum", "cluster", "ctas"]
+# Ordered low→high write% (placement on the write% axis).
+# % splits are estimates — TODO measure from CBC rMB/wMB (see documentation.md).
+STAGES = ["selectr", "cluster", "vacuum", "ctas"]
+STAGE_LABELS = {
+    "selectr": "selectr\n(0% write)",
+    "cluster": "cluster\n(60% read / 40% write)",
+    "vacuum": "vacuum\n(50% read / 50% write)",
+    "ctas": "ctas\n(100% write)",
+}
 DURS = ["replica/on", "minimal/off"]  # two today; second may be empty
 
 
@@ -69,7 +77,7 @@ def draw_heat(
     ax.set_xticks(range(len(col_labels)))
     ax.set_xticklabels(col_labels, rotation=45, ha="right", fontsize=8)
     ax.set_yticks(range(len(row_labels)))
-    ax.set_yticklabels(row_labels, fontsize=9)
+    ax.set_yticklabels(row_labels, fontsize=8, linespacing=1.15)
     ax.set_title(title, fontsize=11)
     for i in range(mat.shape[0]):
         for j in range(mat.shape[1]):
@@ -122,33 +130,34 @@ def main() -> None:
         fontsize=13,
     )
 
-    draw_heat(axes[0], face_wp, STAGES, vwgs, "write% × par", cmap, norm)
+    stage_labels = [STAGE_LABELS[s] for s in STAGES]
+    draw_heat(axes[0], face_wp, stage_labels, vwgs, "write% × parallel", cmap, norm)
     axes[0].set_ylabel("write%")
-    axes[0].set_xlabel("par (Ver/W/G)")
+    axes[0].set_xlabel("parallel (Ver/W/G)")
 
     draw_heat(
         axes[1],
         face_wd,
-        STAGES,
+        stage_labels,
         DURS,
-        "write% × dur (cell = max GB/s over par)",
+        "write% × durability (cell = max GB/s over parallel)",
         cmap,
         norm,
     )
     axes[1].set_ylabel("write%")
-    axes[1].set_xlabel("dur")
+    axes[1].set_xlabel("durability")
 
     draw_heat(
         axes[2],
         face_dp,
         DURS,
         vwgs,
-        "dur × par (cell = cluster GB/s)",
+        "durability × parallel (cell = cluster GB/s)",
         cmap,
         norm,
     )
-    axes[2].set_ylabel("dur")
-    axes[2].set_xlabel("par (Ver/W/G)")
+    axes[2].set_ylabel("durability")
+    axes[2].set_xlabel("parallel (Ver/W/G)")
 
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])
@@ -160,7 +169,8 @@ def main() -> None:
     plt.close(fig)
     print(f"wrote {args.out}")
     print(f"GB/s range {vmin:.1f}–{vmax:.1f}; vwgs={vwgs}")
-    print("Note: twilight CBC@400 is replica/on only — minimal/off column empty.")
+    durs = sorted(df["dur"].unique())
+    print(f"durs={durs}")
 
 
 if __name__ == "__main__":

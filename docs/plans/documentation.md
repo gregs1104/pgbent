@@ -103,11 +103,11 @@ The point of naming SELECT / select-64 / ClickBench / OSM / CBC on the board is 
 
 | Face | Ticks |
 |------|--------|
-| **write%** | four stages: `selectr` (0) → `vacuum` → `cluster` → `ctas` (100) — keep all four |
+| **write%** | four stages low→high write: `selectr` (~0%) → `cluster` (~40%) → `vacuum` (~50%) → `ctas` (100%) — keep all four. **Estimates** today (CLUSTER reads index+heap for its write; VACUUM need not read the index); axis labels in `reports/cbc-iso-faces.py` |
 | **dur** | **two** points today: `replica`/`fsync=on` (host-chart) and `minimal`/`fsync=off` (fast extras). Room to grow to **four** later (OSM-style durability set) without changing the face |
 | **par** | ordered Ver/W/G ladder (e.g. `17/-/8` · `18/3/8` · `18/8/8` · `19/12/8` · `19/12/16` …); board label stays **par**, ladder detail as today in `reports/cbc-vwg.py` |
 
-Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par; twilight durable-only so far).
+Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par). Twilight `minimal/off`: **PG17 /- /8** set **176**; **`18/8/8`** set **177** finishing; series continues **`18/12/8`** then PG19 **`12/8`** / **`12/16`**. Skip stock **`18/3/8`**.
 
 Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
 
@@ -116,6 +116,11 @@ Shared idea: outer grid is **scale × concurrency**; each iso cube picks three o
   - Future home: section under Results internals or extension of intro/results (not `docs/benchmark-space.md` until warranted)
   - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes; verbal dimensions; analytics = other spaces; prototype board above; **in-RAM = low scale** for ClickBench
 - [ ] **3×3 iso face-browser prototype (code)** — Matplotlib board: outer scale×concurrency grid; hex-silhouette cubes in filled cells (SELECT, ClickBench, select-64, OSM, CBC); leave empty cells blank
+- [ ] **CBC write% stage splits (measure)** — replace estimated read/write % on the write% axis (`selectr` 0 / `cluster` ~40 / `vacuum` ~50 / `ctas` 100) with measured rMB:wMB (or equivalent) from CBC runs; rationale for the estimate was CLUSTER must read index+data to rewrite, VACUUM need not read the index
+
+### Platform / farm ops
+
+- [x] **New farm server onboarding (doc)** — [new-farm-server.md](../platform/new-farm-server.md) + `util/bootstrap-farm-host`; written while bringing **`super`** online (SSH done; results DB / NOPASSWD sudo still open)
 
 ### Basic log format
 

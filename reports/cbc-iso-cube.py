@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Starter isometric CBC cube (hex silhouette) for the face-browser sketch.
 
-Three faces meeting at the near corner:
-  write% — selectr · vacuum · cluster · ctas
-  dur    — replica/on · minimal/off  (two today; four later)
-  par    — Ver/W/G ladder (label only on the starter)
+Three faces meeting at the origin:
+  write%      — selectr · vacuum · cluster · ctas
+  durability  — replica/on · minimal/off  (two today; four later)
+  parallel    — Ver/W/G ladder (label only on the starter)
 
   MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-cube.py
 """
@@ -113,12 +113,12 @@ def main() -> None:
             zorder=6,
         )
 
-    # par: single ladder callout (detail is Ver/W/G, not every tick here).
+    # parallel: single ladder callout (detail is Ver/W/G, not every tick here).
     p = v("par", 0.65)
     ax.text(
         p[0],
         p[1] - 0.12,
-        "par\nVer/W/G ladder",
+        "parallel\nVer/W/G ladder",
         fontsize=9,
         color="#1a1a1a",
         ha="center",
@@ -135,18 +135,23 @@ def main() -> None:
         )
 
     ax.text(*mid("write%", "dur"), "write%", fontsize=11, ha="center", va="center", fontweight="medium")
-    ax.text(*mid("write%", "par"), "write% × par", fontsize=9, ha="center", va="center", color="#444444")
-    ax.text(*mid("dur", "par"), "dur × par", fontsize=9, ha="center", va="center", color="#444444")
-
     ax.text(
-        0.0,
-        0.08,
-        "near corner",
-        fontsize=7,
+        *mid("write%", "par"),
+        "write% × parallel",
+        fontsize=9,
         ha="center",
-        va="bottom",
-        color="#666666",
+        va="center",
+        color="#444444",
     )
+    ax.text(
+        *mid("dur", "par"),
+        "durability × parallel",
+        fontsize=9,
+        ha="center",
+        va="center",
+        color="#444444",
+    )
+
     ax.plot(0, 0, "o", color="#111111", ms=5, zorder=7)
 
     ax.set_aspect("equal")

@@ -179,7 +179,7 @@ Record anything that can impersonate a software regression:
 | `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
 | `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
 | `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |
-| Stability | Ubuntu 26.04; silent power-offs under heavy pgbench; low-noise cooling; IPMI SEL has entries — see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
+| Stability | Off after stress squeal at ~**80 °C+** with **FAN4/FAN6 not ramping** — suspect BIOS/fan-curve (prior owner) and/or rack power cable; see [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
 
 ## Bootstrap (after SSH works)
 
