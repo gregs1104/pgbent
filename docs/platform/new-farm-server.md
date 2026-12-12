@@ -122,6 +122,7 @@ Edit `config` on the DUT (then leave the diff as the farm fingerprint):
 | `SOCKETS` | `1` for on-box unix SELECT | Flip per face; do not hide in `config.local` |
 | `TESTPORT` | cluster under test | e.g. 5432 / 5436 / 5437 |
 | `OSDATA` | `1` | Second-grain OS metrics |
+| `SKIPLATENCY` | `1` on big multi-client faces | Skip `pgbench -l` + timing COPY/buckets/plots; TPS + OS metrics still land. Default `0` |
 | `ARCHIVE` | upload target | Often overridden in `config.local` |
 
 Spot-check after every pull: `git diff config` still shows the farm delta.

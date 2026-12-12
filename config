@@ -121,6 +121,12 @@ CLIENTRATES=""
 # Set to 1 to compute a lot of latency buckets at 1% intervals
 LARGEBUCKETS=0
 
+# Set to 1 to skip per-transaction latency: no pgbench -l, no timing COPY /
+# OFFSET buckets / latency plots. TPS and OS metrics still land. Use on big
+# multi-client faces where ingest dominates runtime and you rarely plot
+# latency (same early-out class as the >10M-row bust skips in benchwarmer).
+SKIPLATENCY=0
+
 # Set to 1 to use prepared statements (pgbench -M)
 PREPARED=0
 

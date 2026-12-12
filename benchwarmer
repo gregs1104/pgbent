@@ -382,7 +382,13 @@ if [ "$PREFIX" == ":" ] ; then
   SCRIPTOPT="${SCRIPT:1}"
   PASSTHRU=1
 else
-  SCRIPTOPT="-f $BASEDIR/$TESTDIR/$SCRIPT.sql $TESTLEN -n -l -c $CLIENTS $WORKERS $RATEOPT $LATOPT $PREPAREDOPT"
+  # SKIPLATENCY=1 omits -l so multi-million TPS faces do not write huge
+  # pgbench_log.* files only to discard them in post-processing.
+  if [ "${SKIPLATENCY:-0}" -eq 1 ]; then
+    SCRIPTOPT="-f $BASEDIR/$TESTDIR/$SCRIPT.sql $TESTLEN -n -c $CLIENTS $WORKERS $RATEOPT $LATOPT $PREPAREDOPT"
+  else
+    SCRIPTOPT="-f $BASEDIR/$TESTDIR/$SCRIPT.sql $TESTLEN -n -l -c $CLIENTS $WORKERS $RATEOPT $LATOPT $PREPAREDOPT"
+  fi
   PASSTHRU=0
 fi
 
@@ -668,14 +674,18 @@ if [ "$SKIPINIT" -ne "1" ]; then
   $RESULTPSQL -q -c "UPDATE tests SET cleanup=now() - '$VACUUMSTART'::timestamp WHERE server='${SERVERNAME}' AND test=$TEST"
 fi
 
-# Save pgbench log
+# Save pgbench log (unless SKIPLATENCY omitted -l)
 # In the multi-threaded workers case, there may be a number of files, so copy
 # them all in
-cat pgbench_log.${P}* > pgbench.log
-echo Worst latency results:
+if [ "${SKIPLATENCY:-0}" -eq 1 ]; then
+  echo "SKIPLATENCY=1 — no pgbench -l / latency ingest this cell"
+else
+  cat pgbench_log.${P}* > pgbench.log
+  echo Worst latency results:
 
-# TODO On Solaris, this may need to use /usr/xpg4/bin/tail instead
-cat pgbench.log | cut -f 3 -d " " | sort -n | tail -n 5
+  # TODO On Solaris, this may need to use /usr/xpg4/bin/tail instead
+  cat pgbench.log | cut -f 3 -d " " | sort -n | tail -n 5
+fi
 tps=`egrep "(without initial connection time)|(including connections establishing)" results.txt | cut -d " " -f 3`
 trans=`grep "number of transactions actually processed:" results.txt | cut -d":" -f 2 | cut -d "/" -f 1`
 
@@ -729,6 +739,13 @@ cp $BASEDIR/templates/test-index.html index.html
 # TODO Summarize pgbench.log by second outside the DB (pandas/numpy).
 # Full COPY into timing is 2007 code, a side of replacing gnuplot latency.plot.
 # See docs/plans/plotting.md. Do not add a Perl importer.
+# SKIPLATENCY=1 (config) skips the same work as the bust paths below when you
+# do not need per-tx latency on large client faces.
+if [ "${SKIPLATENCY:-0}" -eq 1 ]; then
+  echo Skipping pgbench latency import/processing \(SKIPLATENCY=1\)
+elif [ ! -f pgbench.log ]; then
+  echo Skipping pgbench latency analysis — no pgbench.log
+else
 echo Importing and processing latency information
 
 # Confirm we have an patched version of pgbench that has timestamps
@@ -768,10 +785,6 @@ else
   $RESULTPSQL -q -c "UPDATE tests SET avg_latency=(select avg(latency) from timing where tests.test=timing.test), max_latency=(select max(latency)from timing where tests.test=timing.test), percentile_90_latency=(select latency from timing where tests.test=timing.test ORDER BY latency OFFSET GREATEST(0,(trunc(0.90*trans_latency))) LIMIT 1) WHERE server='${SERVERNAME}' AND tests.test='$TEST'"
 fi
 
-if [ "$OS" = "Linux" ] ; then
-  $BASEDIR/dirty-plot < meminfo.log > dirtydata.txt
-fi
-
 # Save high level summary of latency broken into equal sized buckets of transactions
 # 20 5% buckets. OFFSET on every timing row does not finish at millions of
 # TPS (court set 6 died here at 55M rows and `set -e` dumped the other faces).
@@ -804,8 +817,13 @@ $RESULTPSQL -c "\copy (SELECT * FROM buckets) TO 'latency-100.csv' WITH DELIMITE
 $RESULTPSQL -c "DROP TABLE buckets"
 fi
 
-# Save second resolution transaction summary and metrics summaries
+# Save second resolution transaction summary
 $RESULTPSQL -c "\copy (SELECT extract(epoch FROM date_trunc('second',ts)) AS collected, count(*) AS samples, min(latency) AS min_latency, round(1000*avg(latency))/1000 AS avg_latency, max(latency) AS max_latency FROM timing WHERE server='${SERVERNAME}' AND test=$TEST GROUP BY date_trunc('second',ts) ORDER BY date_trunc('second',ts)) TO 'latency_1s.csv' WITH DELIMITER ',' CSV HEADER"
+fi
+
+if [ "$OS" = "Linux" ] && [ -f meminfo.log ] ; then
+  $BASEDIR/dirty-plot < meminfo.log > dirtydata.txt
+fi
 
 if [ -z "$BRIDGE_BEARER" ] ; then
     $BASEDIR/metrics2csv $TEST "${SERVERNAME}"
@@ -815,6 +833,7 @@ fi
 
 # Plot result graphs
 if [ ! -z $GNUPLOT ] && [ -x $GNUPLOT ]; then
+  if [ "${SKIPLATENCY:-0}" -ne 1 ]; then
   $RESULTPSQL -A -t -F' ' -c "select extract(epoch from date_trunc('second',ts)),count(*) from timing where server='${SERVERNAME}' AND test=$TEST group by date_trunc('second',ts) order by date_trunc('second',ts)" > tpsdata.txt
   $GNUPLOT $BASEDIR/plots/tps.plot
 
@@ -823,6 +842,7 @@ if [ ! -z $GNUPLOT ] && [ -x $GNUPLOT ]; then
   else
   $RESULTPSQL -A -t -F' ' -c "select extract(epoch from ts),latency from timing WHERE server='${SERVERNAME}' AND test=$TEST" > latency.txt
   $GNUPLOT $BASEDIR/plots/latency.plot
+  fi
   fi
   if [ -f dirtydata.txt ] ; then
     $GNUPLOT $BASEDIR/plots/dirty.plot
