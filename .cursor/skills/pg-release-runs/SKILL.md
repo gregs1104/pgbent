@@ -1248,8 +1248,8 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
    `AGENTS.md` § Farm git sync). Do not leave scp’d one-off copies as the
    source of truth.
 9. **Validate.** Confirm `tests.artifacts` keys per phase. Wipe aborted debug
-   cells with `./cleanup_singlevalue <test>` (delete `timing` first if the FK
-   blocks). Court discarded ClickBench tests **329**/**330**; combined-run
+   cells with `./cleanup_singlevalue <test>` (scripts `TRUNCATE timing` first so
+   aborted-run latency rows do not block the FK). Court discarded ClickBench tests **329**/**330**; combined-run
    keeper is **331** (pre-split).
 
 When adding the next kit (same pattern): new `util/` + `wl/` + `results-parse`

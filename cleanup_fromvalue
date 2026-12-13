@@ -6,6 +6,9 @@ source ./config
 source ./params
 TEST=$1
 
+# Aborted runs can leave timing rows that block DELETE FROM tests (FK).
+psql -d results -c "TRUNCATE timing"
+
 pushd "results/${SERVERNAME}"
 psql -d results -At -c "SELECT test FROM tests WHERE server='${SERVERNAME}' AND test>=$TEST" | xargs rm -rf
 psql -d results -At -c "DELETE FROM test_bgwriter WHERE server='${SERVERNAME}' AND test>=$TEST"

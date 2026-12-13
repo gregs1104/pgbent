@@ -1,83 +1,210 @@
-#!/bin/bash -x
+#!/bin/bash
+# Populate results.server from hardware probes.
+#
+# Root is only needed for dmidecode / smartctl. Collect those once under
+# sudo into a temp dir, then parse and INSERT as the normal farm user
+# (RESULTPSQL from config) — no root psql.
+#
+#   cd /var/lib/postgresql/pgbent   # or any checkout with config
+#   ./dmirow
+#
+# Farm: run as gsmith (NOPASSWD sudo). DISKLIST in config picks the smartctl
+# device (e.g. nvme0n1).
 
-# Collect Linux server info you can only grab as root, mostly DMI.
-# This is not pretty or robust, it's bootstrapping until I can do better.
-
+set -euo pipefail
+cd "$(dirname "$0")"
+# shellcheck source=/dev/null
 source ./config
-RESULTUSER="gsmith"
-RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
-SERVERNAME=`hostname`
-OS=`uname`
-OS_REL=`uname -mrs`
 
-if [ "$OS" = "Linux" ] ; then
-	CPU=`more /proc/cpuinfo | grep "^model name" | head -n 1 | cut -d: -f 2`
-	BOARDVENDOR=`sudo dmidecode | grep -A 1 "Base Board" | grep "Manufacturer:" | cut -d: -f 2`
-	BOARD=`sudo dmidecode | grep -A 2 "Base Board" | grep "Product Name:" | cut -d: -f 2`
-	PROCS=`cat /proc/cpuinfo  | grep ^processor | wc -l`
-	MEMVENDOR=`sudo dmidecode -t memory | grep "Manufacturer:" | sort | uniq | head -n 1 | cut -d: -f2`
-	MEMTYPE=`sudo dmidecode -t memory | grep "Type:" | cut -d: -f 2 | grep -v "None" | sort | uniq | head -n 1`
-	MEMSPEED=`sudo dmidecode -t memory | grep "Speed:" | sort | uniq | head -n 1 | cut -d: -f2`
-	MEMPART=`sudo dmidecode -t memory | grep "Part Number" | head -n 1 | cut -d" " -f3`
+SERVERNAME="${SERVERNAME:-$(hostname)}"
+OS=$(uname)
+DISKLIST="${DISKLIST:-}"
 
-	# TODO Handle more than one entry in disklist
-	DISKMODEL=`sudo smartctl -i /dev/${DISKLIST} | egrep "^Model Number|^Device Model" | cut -d":" -f2`
-	DISKFW=`sudo smartctl -i /dev/${DISKLIST} | grep "^Firmware Version" | cut -d":" -f2`
+# Prefer config RESULTPSQL / peer as RESULTUSER. Farm login is often gsmith
+# with NOPASSWD sudo but no DB role — fall back to postgres peer via sudo
+# (never root psql).
+pick_psql() {
+  local try
+  if [ -n "${RESULTPSQL:-}" ]; then
+    if $RESULTPSQL -c 'SELECT 1' >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  try="psql -X -h ${RESULTHOST} -U ${RESULTUSER} -p ${RESULTPORT} -d ${RESULTDB}"
+  if $try -c 'SELECT 1' >/dev/null 2>&1; then
+    RESULTPSQL="$try"
+    return 0
+  fi
+  try="psql -X -d ${RESULTDB}"
+  if $try -c 'SELECT 1' >/dev/null 2>&1; then
+    RESULTPSQL="$try"
+    return 0
+  fi
+  if sudo -n -u postgres true >/dev/null 2>&1; then
+    try="sudo -n -u postgres psql -X -d ${RESULTDB}"
+    if $try -c 'SELECT 1' >/dev/null 2>&1; then
+      RESULTPSQL="$try"
+      return 0
+    fi
+  fi
+  echo "Cannot connect to ${RESULTDB} as ${RESULTUSER} or postgres" >&2
+  exit 1
+}
 
-	DISKGB=`df -B1G | grep ${DISKLIST} | head -n 1 | awk '{print $4}'`
-	MEMGB=`free -h | grep "^Mem:" | awk '{print $2}'`
+WORKDIR=$(mktemp -d /tmp/dmirow.XXXXXX)
+trap 'rm -rf "$WORKDIR"' EXIT
 
-	# Remove possible endings of G or Gi
-	MEMGB=${MEMGB%"Gi"}
-	MEMGB=${MEMGB%"G"}
+collect_linux() {
+  # One elevated pass — dump text the unprivileged parser can read.
+  local disk="${DISKLIST%% *}"
+  sudo bash -c "
+    set -e
+    dmidecode > '$WORKDIR/dmi.txt'
+    dmidecode -t memory > '$WORKDIR/dmi-memory.txt'
+    if [ -n '$disk' ] && [ -b /dev/$disk ]; then
+      smartctl -i /dev/$disk > '$WORKDIR/smart.txt' 2>&1 || true
+    fi
+    chmod -R a+r '$WORKDIR'
+  "
+}
 
-    DISTRIB_ID=`grep ^DISTRIB_ID /etc/lsb-release | cut -d"=" -f 2`
-    DISTRIB_REL=`grep ^DISTRIB_RELEASE /etc/lsb-release | cut -d"=" -f 2`
+trim_field() {
+  # Collapse leading/trailing whitespace on the value after the first ':'.
+  awk -F: -v key="$1" '
+    index($0, key) == 1 {
+      val=$0; sub("^[^:]*:","",val)
+      gsub(/^[ \t]+|[ \t]+$/,"",val)
+      if (val != "") { print val; exit }
+    }
+  '
+}
+
+parse_linux() {
+  CPU=$(awk -F: '/^model name/ {gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}' /proc/cpuinfo)
+  PROCS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)
+  # Integer GiB from MemTotal (free -h units vary).
+  MEMGB=$(awk '/^MemTotal:/ {printf "%d", $2/1024/1024; exit}' /proc/meminfo)
+
+  BOARDVENDOR=$(awk -F: '
+    /^Base Board Information/ {p=1; next}
+    p && /^[[:space:]]*Manufacturer:/ {gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}
+  ' "$WORKDIR/dmi.txt")
+  BOARD=$(awk -F: '
+    /^Base Board Information/ {p=1; next}
+    p && /^[[:space:]]*Product Name:/ {gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}
+  ' "$WORKDIR/dmi.txt")
+
+  MEMVENDOR=$(awk -F: '
+    /^[[:space:]]*Manufacturer:/ {
+      gsub(/^[ \t]+|[ \t]+$/,"",$2)
+      if ($2 != "" && $2 != "Unknown" && $2 != "Not Specified") { print $2; exit }
+    }
+  ' "$WORKDIR/dmi-memory.txt")
+  MEMTYPE=$(awk -F: '
+    /^[[:space:]]*Type:/ {
+      gsub(/^[ \t]+|[ \t]+$/,"",$2)
+      if ($2 != "" && $2 != "Unknown" && $2 != "None" && $2 != "Other") { print $2; exit }
+    }
+  ' "$WORKDIR/dmi-memory.txt")
+  MEMSPEED=$(awk -F: '
+    /^[[:space:]]*Speed:/ {
+      gsub(/^[ \t]+|[ \t]+$/,"",$2)
+      if ($2 != "" && $2 != "Unknown" && $2 != "None") { print $2; exit }
+    }
+  ' "$WORKDIR/dmi-memory.txt")
+  MEMPART=$(awk -F: '
+    /^[[:space:]]*Part Number:/ {
+      gsub(/^[ \t]+|[ \t]+$/,"",$2)
+      if ($2 != "" && $2 != "Unknown" && $2 != "Not Specified" && $2 != "-") { print $2; exit }
+    }
+  ' "$WORKDIR/dmi-memory.txt")
+
+  DISKMODEL=""
+  DISKFW=""
+  if [ -f "$WORKDIR/smart.txt" ]; then
+    DISKMODEL=$(trim_field "Model Number:" < "$WORKDIR/smart.txt")
+    if [ -z "$DISKMODEL" ]; then
+      DISKMODEL=$(trim_field "Device Model:" < "$WORKDIR/smart.txt")
+    fi
+    DISKFW=$(trim_field "Firmware Version:" < "$WORKDIR/smart.txt")
+  fi
+
+  local disk="${DISKLIST%% *}"
+  DISKGB=0
+  if [ -n "$disk" ]; then
+    DISKGB=$(lsblk -bdno SIZE "/dev/$disk" 2>/dev/null | awk '{printf "%d", $1/1024/1024/1024; exit}')
+  fi
+  DISKGB=${DISKGB:-0}
+
+  if [ -f /etc/os-release ]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    DISTRIB="${NAME:-Linux} ${VERSION_ID:-}"
+  elif [ -f /etc/lsb-release ]; then
+    DISTRIB_ID=$(awk -F= '/^DISTRIB_ID=/ {print $2}' /etc/lsb-release)
+    DISTRIB_REL=$(awk -F= '/^DISTRIB_RELEASE=/ {print $2}' /etc/lsb-release)
     DISTRIB="$DISTRIB_ID $DISTRIB_REL"
+  else
+    DISTRIB="$(uname -mrs)"
+  fi
+}
 
-elif [ "$OS" = "Darwin" ] ; then
-	BOARDVENDOR=`system_profiler SPHardwareDataType | grep "Model Name:" | cut -d":" -f 2`
-	BOARD=`system_profiler SPHardwareDataType | grep "Model Identifier:" | cut -d":" -f 2`
-	CPU=`sysctl machdep.cpu.brand_string | cut -d" " -f 2-`
-	PROCS=`sysctl hw.ncpu | cut -d" " -f 2`
-	MEMGB=`sysctl hw.memsize | awk '{print $2 / 1024 / 1024 / 1024}'`
-    MEMSPEED=`system_profiler SPMemoryDataType | grep "Speed:" | head -n 1 | awk '{print $2}'`
-	MEMTYPE=`system_profiler SPMemoryDataType | grep "Type:" | head -n 1 | awk '{print $2}'`
-	MEMVENDOR=`system_profiler SPMemoryDataType | grep "Manufacturer:" | head -n 1 | cut -d":" -f 2`
-	# Memory part number is often "-", save it regardless.
-	MEMPART=`system_profiler SPMemoryDataType | grep "Part Number:" | head -n 1 | cut -d":" -f 2`
-	DISKMODEL=`system_profiler SPStorageDataType | grep "Device Name:" | head -n 1 | cut -d":" -f 2`
+parse_darwin() {
+  BOARDVENDOR=$(system_profiler SPHardwareDataType | awk -F: '/Model Name:/ {gsub(/^ /,"",$2); print $2; exit}')
+  BOARD=$(system_profiler SPHardwareDataType | awk -F: '/Model Identifier:/ {gsub(/^ /,"",$2); print $2; exit}')
+  CPU=$(sysctl -n machdep.cpu.brand_string)
+  PROCS=$(sysctl -n hw.ncpu)
+  MEMGB=$(sysctl -n hw.memsize | awk '{printf "%d", $1/1024/1024/1024}')
+  MEMSPEED=$(system_profiler SPMemoryDataType | awk -F: '/Speed:/ {gsub(/^ /,"",$2); print $2; exit}')
+  MEMTYPE=$(system_profiler SPMemoryDataType | awk -F: '/Type:/ {gsub(/^ /,"",$2); print $2; exit}')
+  MEMVENDOR=$(system_profiler SPMemoryDataType | awk -F: '/Manufacturer:/ {gsub(/^ /,"",$2); print $2; exit}')
+  MEMPART=$(system_profiler SPMemoryDataType | awk -F: '/Part Number:/ {gsub(/^ /,"",$2); print $2; exit}')
+  DISKMODEL=$(system_profiler SPStorageDataType | awk -F: '/Device Name:/ {gsub(/^ /,"",$2); print $2; exit}')
+  DISKGB=$(system_profiler SPStorageDataType | awk '/Capacity:/ {print $2; exit}')
+  DISKFW=$(system_profiler SPStorageDataType | awk -F: '/Media Name:/ {gsub(/^ /,"",$2); print $2; exit}')
+  DISTRIB="$(sw_vers -productName) $(sw_vers -productVersion) $(uname -rs)"
+}
 
-    # The DISKLIST feature isn't solid right now.  Record the system disk size instead.
-	#DISKGB=`df -g | grep ${DISKLIST} | head -n 1 | awk '{print $2}'`
-	DISKGB=`system_profiler SPStorageDataType | grep "Capacity:" | head -n 1 | awk '{print $2}'`
+sql_escape() {
+  printf '%s' "$1" | sed "s/'/''/g"
+}
 
-	# There doesn't seem to be a way to get at disk firmware on Darwin.
-	# Use the volume type, like "AppleAPFSMedia", instead.
-	DISKFW=`system_profiler SPStorageDataType | grep "Media Name:" | head -n 1 | cut -d":" -f 2`
-    DISTRIB_ID=`sw_vers | cut -d":" -f 2 | xargs echo`
-    DISTRIB_REL=`uname -rs`
-    DISTRIB="$DISTRIB_ID $DISTRIB_REL"
+if [ "$OS" = "Linux" ]; then
+  collect_linux
+  parse_linux
+elif [ "$OS" = "Darwin" ]; then
+  parse_darwin
 else
-	echo Unsupported OS:  $OS
-	exit 1
+  echo "Unsupported OS: $OS" >&2
+  exit 1
 fi
 
-$RESULTPSQL -c "DELETE FROM server WHERE server='${SERVERNAME}'"
+INFO=$(sql_escape "$(printf '%s - %s' "${BOARDVENDOR:-}" "${BOARD:-}" | sed 's/^ - //;s/ - $//')")
+CPU_E=$(sql_escape "${CPU:-}")
+MEM_E=$(sql_escape "$(printf '%s - %s - %s - %s' "${MEMPART:-}" "${MEMVENDOR:-}" "${MEMTYPE:-}" "${MEMSPEED:-}" | sed 's/^ - //;s/ - $//;s/  */ /g')")
+DISK_E=$(sql_escape "$(printf '%s - %s' "${DISKMODEL:-}" "${DISKFW:-}" | sed 's/^ - //;s/ - $//')")
+OS_E=$(sql_escape "${DISTRIB:-}")
+SERVER_E=$(sql_escape "$SERVERNAME")
+PROCS=${PROCS:-0}
+MEMGB=${MEMGB:-0}
+DISKGB=${DISKGB:-0}
 
-$RESULTPSQL -c "
+pick_psql
+echo "Using: $RESULTPSQL"
+echo "Inserting server row for ${SERVERNAME} (procs=${PROCS} mem_gb=${MEMGB} disk_gb=${DISKGB})"
+$RESULTPSQL -v ON_ERROR_STOP=1 <<SQL
+DELETE FROM server WHERE server='${SERVER_E}';
 INSERT INTO server
-	(server,server_info,server_cpu,server_mem,server_disk,
-	server_num_proc,server_mem_gb,server_disk_gb,server_os_release)
+  (server, server_info, server_cpu, server_mem, server_disk,
+   server_num_proc, server_mem_gb, server_disk_gb, server_os_release)
 VALUES
-(
-	TRIM('${SERVERNAME}'),
-	TRIM('${BOARDVENDOR}') || ' - ' || TRIM('${BOARD}'),
-	TRIM('${CPU}'),
-	TRIM('${MEMPART}') || ' - ' || TRIM('${MEMVENDOR}') || ' - ' || TRIM('${MEMTYPE}') || '-' || TRIM('${MEMSPEED}'),
-	TRIM('${DISKMODEL}') || ' - ' || TRIM('${DISKFW}'),
-	${PROCS},${MEMGB},${DISKGB},TRIM('${DISTRIB}')
-);
-"
+  ('${SERVER_E}',
+   '${INFO}',
+   '${CPU_E}',
+   '${MEM_E}',
+   '${DISK_E}',
+   ${PROCS}, ${MEMGB}, ${DISKGB},
+   '${OS_E}');
+SQL
 
-$RESULTPSQL -x -c "SELECT * FROM server WHERE server='${SERVERNAME}'"
+$RESULTPSQL -x -c "SELECT * FROM server WHERE server='${SERVER_E}'"

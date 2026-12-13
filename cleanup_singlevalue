@@ -13,6 +13,9 @@ if [ -n "$2" ] ; then
 	echo Overriding server to ${SERVERNAME}
 fi
 
+# Aborted runs can leave timing rows that block DELETE FROM tests (FK).
+$RESULTPSQL -c "TRUNCATE timing"
+
 pushd "results/${SERVERNAME}"
 $RESULTPSQL -At -c "SELECT test FROM tests WHERE server='${SERVERNAME}' AND test=$TEST" | xargs rm -rf
 $RESULTPSQL -c "DELETE FROM test_bgwriter WHERE server='${SERVERNAME}' AND test=$TEST"

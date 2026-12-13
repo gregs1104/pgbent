@@ -8,6 +8,10 @@ START=$1
 END=$2
 
 RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
+
+# Aborted runs can leave timing rows that block DELETE FROM tests (FK).
+$RESULTPSQL -c "TRUNCATE timing"
+
 pushd "results/${SERVERNAME}"
 $RESULTPSQL -At -c "SELECT test FROM tests WHERE server='${SERVERNAME}' AND test>=$START AND test<=$END" | xargs rm -rf
 $RESULTPSQL -At -c "DELETE FROM test_bgwriter WHERE server='${SERVERNAME}' AND test>=$START AND test<=$END"

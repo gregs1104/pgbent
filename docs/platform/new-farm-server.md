@@ -12,6 +12,21 @@ Checklist for adding a DUT to the pgbent farm so an agent can SSH in, collect se
 
 Human-oriented “install pgbent on one box” steps also live in [Setup]({{ '/setup/' | relative_url }}). This page is the **farm** path: agent access, sudo helpers, results DB, `config` deltas, first smoke.
 
+## Hostnames
+
+Farm `SERVERNAME` values are short hostnames that do double duty: a cue for the **hardware**, and a pointer to a **song or album** title. Pick the name when the chassis is real enough to nickname; it sticks in every results row, so do not rename later.
+
+Examples:
+
+| Host | Hardware cue | Music / place |
+|------|--------------|----------------|
+| **siren** | AMD AM5 7700X lab box that carried early CBC | “Siren Song” (Alan Parsons, *Try Anything Once*) — see the [CBC dedication]({{ '/workloads/cbc/#dedication' | relative_url }}) |
+| **super** | First Supermicro board back in the farm in a long time; >100 cores (2× EPYC 7702) | XTC, “That’s Really Super, Supergirl” |
+| **court** | NVIDIA DGX Spark | Joni Mitchell, *Court and Spark* |
+| **abbey** | Mac Studio (Greg’s workstation) | Abbey Road Studios — visited in person |
+| **twilight** | End of the Intel-in-the-lead era (13600K calibration host) | ELO, “Twilight” |
+| **rising** | Then-new AMD Ryzen host (now offline) | Rainbow, *Rising* |
+
 ## 0. Agent SSH (decade → host)
 
 Per-host ed25519 key under `~/personal/ssh/`, empty passphrase, comment `cursor-pgbent-<host>`.
@@ -43,6 +58,18 @@ ssh -o BatchMode=yes <host> hostname
 ```
 
 Generate the key **before** pasting the pubkey — otherwise BatchMode fails with `Permission denied (publickey,password)`.
+
+## Local farm names (`/etc/hosts`)
+
+Stock Ubuntu has no DNS for lab nicknames. Archive upload uses `ARCHIVE=gsmith@pony` from tracked `config`, so every DUT needs **`pony`** on the LAN:
+
+```bash
+# as root on the DUT — pony is the farm archive host
+grep -q '[[:space:]]pony$' /etc/hosts || echo '192.168.50.190 pony' | sudo tee -a /etc/hosts
+getent hosts pony   # expect 192.168.50.190
+```
+
+Add other farm peers the same way only when a study needs them by name (SSH/`TESTHOST`); `pony` is the one every box needs for `./upload`.
 
 ## 1. Passwordless sudo (blocks almost everything else)
 
@@ -220,10 +247,12 @@ Record anything that can impersonate a software regression:
 | Item | Status |
 |------|--------|
 | Agent SSH (`gsmith`, `id_ed25519_super`) | done |
+| `/etc/hosts` → `pony` `192.168.50.190` | done |
 | Passwordless sudo for `gsmith` | done (stage 1) |
 | Packages (`dateutil`, `ipmitool`, …) | done — cleared unattended-upgrades/PackageKit squatters first |
 | `/usr/local/bin/pgbent_*` + postgres sudoers | done |
 | `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
+| `server` row (`./dmirow`) | done — H12DSI-N6 / EPYC 7702×256t / 503 GiB DDR4-2667 / Sabrent Rocket 5 1TB |
 | `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
 | `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |
 | `MAX_WORKERS` | **`64`** (not auto/`nproc`) — half physical cores; desktop-trained auto is too worker-heavy here |
@@ -248,3 +277,15 @@ sudo ./util/bootstrap-farm-host pgbent
 ```
 
 Stage 1 is enough for the agent to `sudo -n` and farm-sync/clone as postgres. Do **not** expect helpers or `results` until stage 3 — new boxes often have no checkout, and old checkouts predate `util/pgbent_*`. If the apt lock is busy, stage 2 exits with a retry hint instead of hanging.
+
+### Populate `server` (dmidecode)
+
+After stage 3 and a sane `DISKLIST` in tracked `config`, fill the results `server` row from DMI / smartctl:
+
+```bash
+# as gsmith from the farm checkout — one sudo for probes, then postgres peer psql
+cd /var/lib/postgresql/pgbent
+./dmirow
+```
+
+`dmirow` does **not** run `psql` as root. It dumps `dmidecode` / `smartctl` once under `sudo` into a temp dir, parses as the login user, then inserts via `RESULTPSQL` or `sudo -u postgres psql` when the farm login has no DB role.
