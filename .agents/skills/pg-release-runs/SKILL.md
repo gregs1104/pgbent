@@ -1269,6 +1269,9 @@ OSM loop control (`repeat-gis` only):
 
 ```bash
 watch util/progress   # live dashboard: disk use, DB/WAL size, tail of current results.txt and nohup.out
+# Long fills: log under checkout logs/ (gitignored), never /tmp — see AGENTS.md § Conventions.
+#   mkdir -p logs && nohup ./runset >>logs/$SERVERNAME-runset.log 2>&1 &
+# Casual one-off: checkout-root nohup.out is fine.
 util/progress f       # same snapshot, then tail -f results.txt (OSM loader)
 touch complete        # (in STATEDIR) stop after the current run finishes
 ./stop-set            # kill the loop / workload / collectors now

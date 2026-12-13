@@ -137,9 +137,9 @@ Do not chase twilight **12/16** or denser PG18 ladders here — that is what sir
 
 **Twilight PG19 revisit (done):** set **172** (same host tune as **166**: iomax **12** / iomin **6** / gather **8** / mpm **8**). selectr **10.9**, VACUUM **10.6**, CLUSTER **9.2**. Writes recovered vs soft **166** (VACUUM **8.4**→**10.6**, CTAS **7.7**→**10.9**); CLUSTER did **not** — still below PG18 **170** (**11.4**) and even below soft **166** (**10.0**). Frag was real on the write-heavy build stages; the CLUSTER gap vs PG18 is not explained away by that day alone. Prefer **172** over **166** for the host chart / Ver/W/G cut. **PG18 cells stay.**
 
-**Twilight PG19 CLUSTER hunt:** **12/12** set **173** and **12/16** set **174** (durable). Log `/tmp/twilight-pg19-cluster-hunt.log`.
+**Twilight PG19 CLUSTER hunt:** **12/12** set **173** and **12/16** set **174** (durable).
 
-**Twilight CBC dur-face fill — PG17 gate:** set **175** first pass was soft on writes; **redo set 176** (same `minimal`/`fsync=off`): selectr **13.2** (held), CTAS **11.0** (best; +1.2 vs durable **167**), VACUUM **10.4** (recovered from **9.6**; −0.3 vs **167**), CLUSTER **9.9** (best; +0.4 vs **167**). Writes improved enough vs **175** that the cell is usable; selectr never the problem. Log `/tmp/twilight-cbc-minimal-pg17-redo.log`. **Skip `18/3/8` minimal/off** (stock peer not useful for the grid). **`18/8/8` minimal/off** set **177** finishing (peer **170**). Chained next: **`18/12/8`** then PG19 **`12/8`** / **`12/16`** minimal/off (peers **172** / **174**) — log `/tmp/twilight-cbc-minimal-series.log`.
+**Twilight CBC dur-face fill — PG17 gate:** set **175** first pass was soft on writes; **redo set 176** (same `minimal`/`fsync=off`): selectr **13.2** (held), CTAS **11.0** (best; +1.2 vs durable **167**), VACUUM **10.4** (recovered from **9.6**; −0.3 vs **167**), CLUSTER **9.9** (best; +0.4 vs **167**). Writes improved enough vs **175** that the cell is usable; selectr never the problem. **Skip `18/3/8` minimal/off** (stock peer not useful for the grid). **`18/8/8` minimal/off** set **177** finishing (peer **170**). Chained next: **`18/12/8`** then PG19 **`12/8`** / **`12/16`** minimal/off (peers **172** / **174**). Run logs live under checkout `logs/` (not `/tmp`) — see AGENTS.md § Conventions.
 
 ### Next after Linux calibration: Darwin / Mac CBC (Abbey)
 

@@ -55,3 +55,7 @@ Timed benchmark and power comparisons assume the CPUs stay in `performance`. Mix
 ## How this relates to Direct I/O / AIO
 
 Oracle-oriented storage guides often assume **Direct I/O**, where the database owns prefetch and a dumb array is fine. Stock Postgres is still mostly on the **buffered** path: the OS readahead and completion behavior are part of the database’s miss latency. Until AIO and related work fully own that path on bare metal, these Linux knobs remain first-line checks — not trivia next to block alignment.
+
+## Multi-socket / NUMA (planned)
+
+Single-socket farm boxes never needed a NUMA chapter. **`super`** (2× EPYC 7702) is the first quiet 2S host where locality, interleave, and where pgbench workers sit can be measured instead of cited from unreliable multi-socket TPS write-ups. Early prepared SELECT peaks already trail a tuned desktop despite far more cores — that is the prompt, not the conclusion. Tracked under [Documentation backlog]({{ '/plans/documentation/' | relative_url }}) § Linux NUMA on multi-socket.

@@ -223,6 +223,13 @@ Published studies live under `docs/model/` today. New measured work that is stil
   - Existing: [seq-scan-reads.md](seq-scan-reads.md) (living study plan); `docs/workloads/cbc.md`; `reports/cbc-best.sql`; Court/twilight CBC sets
   - Future home: `docs/model/`-style measured write-up (or a workloads sibling), not a leaderboard row
 
+- [ ] **Linux NUMA on multi-socket** — platform guide (sibling to [linux.md](../platform/linux.md)) for locality, interleave, pinning, and how prepared SELECT / pgbench workers interact with nodes
+  - **Why now:** farm finally has a quiet 2S instrument — **`super`** (2× EPYC 7702 / 256 threads). Single-socket desktops never taught this page.
+  - **Why careful:** public multi-socket TPS and “just set this sysctl” write-ups are often method-shaped marketing, not reproducible locality studies. Prefer measured cells on `super` with second-grain metrics over lore.
+  - First signal already in results: localhost prepared SELECT peak on `super` (~1.45M) trails a tuned desktop (`siren` ~2.1M) despite far more cores — NUMA / cross-node latency is the leading hypothesis, not “EPYC is slow.”
+  - Scope once re-runs are clean: `numactl` / auto vs interleave vs node-local; postmaster + pgbench placement; `MAX_WORKERS` vs physical cores per node; whether power/`Busy%` climb when TPS does.
+  - Future home: `docs/platform/linux-numa.md` (or a section under Linux standard OS tuning) + optional measured notes under `docs/model/`
+
 ## Suggested doc structure (when writing)
 
 These topics likely become one or more pages under a new **Results internals** or **Metrics guide** section rather than scattered edits:

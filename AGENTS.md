@@ -31,6 +31,7 @@ Streamlit explorer: `explorer/submission-explore.py` (`st.connection` example).
 - Register new metrics in `metrics_info`; store samples in `test_metrics_data`.
 - `tests.script` holds pgbench script names (`select`, …) or workload names (`osm2pgsql%`).
 - Many scripts expect GNU coreutils (`nproc`) and optionally gnuplot. Feature-detect where needed (`webreport`, `rates_webreport`).
+- **Run logs stay in the checkout** under `logs/` (gitignored), not `/tmp`. `/tmp` is wiped on crash/reboot and loses the only copy of a multi-hour fill. Prefer one shared `nohup.out` in the checkout root for casual work, or `logs/<host>-<study>.log` / `logs/<host>-<study>-YYYYMMDD-HHMM.log` for per-run files. Create `logs/` on the DUT if missing (`mkdir -p logs`).
 
 ## Farm git sync (hard rule)
 
