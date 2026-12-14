@@ -38,10 +38,15 @@ To switch from the fast version to the durable, replication aware version:
     mv osm-sync-durable.conf osm-sync-durable.off
     mv osm-sync-fast.conf osm-sync-fast.off
 
-There are 3 different OSM memory size examples.  These assume you are
-running osm2pgsql on the server itself, so settings like
-effective_cache_size are smaller than a normal server.
-For example, to switch from the standard 128GB to the 16GB one:
+Memory tiers are `osm-mem-{16,32,64,128,512}` (exactly one `.conf`). These
+assume osm2pgsql on the server itself, so `effective_cache_size` is smaller
+than a normal dedicated DB. Default active is **128GB**. For a ~512GB host
+(`super`):
 
     mv osm-mem-128.conf osm-mem-128.off
-    mv osm-mem-16.off osm-mem-16.conf
+    mv osm-mem-512.off osm-mem-512.conf
+
+High-client SELECT grids need more than `network.conf`'s 150 connections —
+activate `select-clients-1200` without editing `network.conf`:
+
+    mv select-clients-1200.off select-clients-1200.conf

@@ -1,0 +1,4 @@
+# Farm SELECT / high-client grids (e.g. super 1024c). Stock network.conf stays at 150.
+# Filename sorts after network.conf so this override wins. Activate:
+#   mv select-clients-1200.off select-clients-1200.conf
+max_connections = 1200             # (change requires restart)

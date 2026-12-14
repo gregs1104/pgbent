@@ -33,6 +33,15 @@ platform scatters on
   substitute workload. Republish faces after set **33** (16GB + pin). Lightweight
   demo without `hits.tsv`: `util/collate-bench` + `tests/collate-distinct*.sql`.
   Recipe: [Database collation pins]({{ '/platform/collation/' | relative_url }}).
+- [x] **2S EPYC face (`super`) — done (2026-12-13)** — PG17 set **3**,
+  `osm-mem-512` + `work_mem-16` + builtin `C.UTF-8`, gather 8 / jit off.
+  Board-style vs published pins (lower sum / higher score better):
+  **c8 37.0** · **h4 385.1** · **h8 447.6** · **cb16 81** · **score 84** ·
+  avg_pkg **157** W (siren 15.9/326/131/168 @79 W; abbey 17.3/161/190/189
+  @27 W; twilight 21/349/108/142 @91 W). Hits **67 GB** in **192 GB**
+  `shared_buffers` — fully memory-resident — yet slower than the desktops on
+  both CPU and Hot marks. Hypothesis “Hot 8 between siren and abbey” **missed**:
+  2S/DDR4-2667 trails both. Log `logs/super-clickbench-20261213-1716.log`.
 - [ ] **Cold 6 NVMe study** — `wl/clickbench-cold6` (per-query `pgbent_drop_caches`
   + `CLICKBENCH_WARMUPS=0` on Q1/2/3/4/7/8). First cell on twilight; then sweep
   parallel workers (8→16→32) while watching owned disk MB/s to grade which faces

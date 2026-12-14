@@ -61,3 +61,6 @@ Manual flip example (128GB tier → 16GB):
 
     mv osm-mem-128.conf osm-mem-128.off
     mv osm-mem-16.off osm-mem-16.conf
+
+For a ~512GB host (`super`): `osm-mem-512.off` → `.conf` and park `osm-mem-128`.
+High-client SELECT: activate `select-clients-1200` instead of editing `network.conf`.

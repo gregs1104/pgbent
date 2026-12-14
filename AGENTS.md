@@ -98,7 +98,7 @@ Plans live under `docs/plans/` in two categories:
 - [plotting.md](docs/plans/plotting.md) — gnuplot → Python (project-wide)
 - [metview.md](docs/plans/metview.md) — per-run metrics grapher
 - [pgbench-select.md](docs/plans/pgbench-select.md) — Phoronix-comparable SELECT + package power
-- [clickbench.md](docs/plans/clickbench.md) — ClickBench faces; AMD cell + Darwin Q14 profile next
+- [clickbench.md](docs/plans/clickbench.md) — ClickBench faces; **super** 2S cell queued (CPU/Hot compare); Cold 6 NVMe next after that
 - [seq-scan-reads.md](docs/plans/seq-scan-reads.md) — Optimizing Seq Scan Reads — Linux (twilight / court)
 
 **Documentation** — topics to write for getbent.io when time allows:

@@ -124,7 +124,7 @@ sudo -u postgres bash -lc '
 
 **Farm git sync hard rule** ([AGENTS.md](https://github.com/gregs1104/pgbent/blob/main/AGENTS.md)): never `git checkout -- config`. DUT checkouts keep intentional local deltas in tracked `config` / `params` (`SUDODATA`, `DISKLIST`, ports, …). Stash → pull → stash pop; stop if `config` is not restored.
 
-`config.local` is for **secrets only** (Slack webhook), not for farm knobs.
+`config.local` is for **secrets only** (Slack webhook), not for farm knobs. See § Slack notify below.
 
 ## 4–5. Helpers + results DB (after a **current** checkout)
 
@@ -153,6 +153,21 @@ Edit `config` on the DUT (then leave the diff as the farm fingerprint):
 | `ARCHIVE` | upload target | Often overridden in `config.local` |
 
 Spot-check after every pull: `git diff config` still shows the farm delta.
+
+### Slack notify (`config.local`)
+
+`util/notify-done` posts sweep-finished messages (`wl/select-faces`, `runset`, CBC wrappers). Empty URL = silent no-op. **Do not** put the webhook in tracked `config`.
+
+On each DUT, as postgres, gitignored `config.local` next to `config` (same Incoming Webhook as decade / other farm boxes — copy from an existing host’s `config.local`, never from git):
+
+```bash
+# /var/lib/postgresql/pgbent/config.local  (mode 600, owner postgres)
+SLACK_WEBHOOK_URL='https://hooks.slack.com/services/…'
+```
+
+`config` already sources `config.local` after the tracked knobs. Smoke when **idle**: `util/notify-done done "smoke test"`. Human recipe: [Setup]({{ '/setup/' | relative_url }}) § Finish notifications.
+
+**Do not create or edit `config` / `config.local` / `params` while a `runset` / `select-faces` / CBC cell is live.** Scripts re-source those files mid-grid; a concurrent edit has caused missing knobs and weird face failures. Wait for the sweep to finish (or `stop-set`), then drop the file in.
 
 ## 7. PostgreSQL access for the farm user
 
@@ -253,11 +268,15 @@ Record anything that can impersonate a software regression:
 | `/usr/local/bin/pgbent_*` + postgres sudoers | done |
 | `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
 | `server` row (`./dmirow`) | done — H12DSI-N6 / EPYC 7702×256t / 503 GiB DDR4-2667 / Sabrent Rocket 5 1TB |
+| Next studies | **ClickBench set 3 done** (2026-12-13) — score **84** / h8 **447.6**s (trails siren/abbey/twilight despite 192 GB sb). SELECT set **2** done. **OSM deferred** (disk). NUMA parked. |
+| PG `conf.d` | **done** (2026-12-13) — bottom `postgresql.conf` overrides removed; `conf/17/conf.d` copied. Active: **`osm-mem-512`** (192GB `shared_buffers`), **`select-clients-1200`**, stock `network` / `osm-sync-fast` / logging / general. Do not edit stock files — flip `.off`/`.conf` |
 | `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
 | `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |
+| Slack `config.local` | **done** (2026-12-13) — farm webhook in gitignored `config.local`; smoke `util/notify-done` OK |
 | `MAX_WORKERS` | **`64`** (not auto/`nproc`) — half physical cores; desktop-trained auto is too worker-heavy here |
 | `nofile` / pgbench >1000c | done — `limits.d` + `postgresql@.service.d` → soft/hard **65536** (§8) |
-| Stability | FAN4/FAN6 Critical fixed by **reseating Arctic splitter/adapters**; under peak prepared SELECT (`-c 1024 -j 64`, scale 100) fans ~2.1–2.8k RPM, CPU temps **~43/39 °C**. Client sweep peaks near **1024** (~1.45M; lucky 1.50M); mild `-j 64` edge vs 128. See [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
+| Stability | FAN4/FAN6 Critical fixed by **reseating Arctic splitter/adapters**; under peak prepared SELECT fans ~2.1–2.8k RPM, CPU temps **~43/39 °C**. Set **2** ridge **1,666,417** TPS @ 1024c sockets prepared (`MAX_WORKERS=64`). See [pgbench-select plan]({{ '/plans/pgbench-select/' | relative_url }}) |
+| Front-panel power / BMC | Intermittent “dead” power switch (2026-12-13): after a full **AC pull** the chassis button worked again — revised theory is a **wedged BMC**, not a loose header. Same class as the web-UI hang that took the console offline. Prefer `ipmitool` over the Java/Chrome KVM; AC cycle when even the BMC IP stops pinging. |
 
 ## Bootstrap (after SSH works)
 

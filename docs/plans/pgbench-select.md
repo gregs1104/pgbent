@@ -56,7 +56,26 @@ At **960 clients / 128 jobs**, sockets looked **capped below what the hardware s
 
 **Back on the farm:** Ubuntu **26.04**, agent SSH, `SUDODATA=1`, `nofile` **65536** (pgbench >1000 clients). Active NIC **tg3** `eno2` (`eno1` flaky).
 
-**Prepared SELECT sockets sweep (2026-12-12, scale 100, desktop probe — not a leaderboard cell):** `pgbench -n -S -T 10 -c … -j … -M prepared pgbench`. `pgsysinfo` on this box: `CPU Count 256`, `SETCLIENTS=… 1024` (4× processors) — that top client count matched the measured ridge (~**1.45M** TPS; one lucky **1.50M**). Ladder sample: 128→**0.97M**, 256→**1.27M**, 512→**1.33M**, 768→**1.39M**, 960→**1.33M**, **1024→1.45M**, then mild roll-off through 2048 (~**1.34M**). Workers near **processor count** (`-j 256`) were competitive; mild edge for **`-j 64`** (½ physical cores) over 128 at 1024 clients (repeats ~**1.43–1.49M** @64 vs ~**1.36–1.41M** @128; 256 near 64). This 2S box is at the **high end** of what `pgsysinfo`/farm client ladders were trained on — single-socket desktops usually want more worker juice (closer to full processor count) than a saturated 256-thread package. Farm `config` on **super**: **`MAX_WORKERS=64`** (not empty/`nproc` auto). Under that peak IPMI fans ~2.1–2.8k RPM, CPU temps **~43/39 °C**. Formal faces kicked off **2026-12-12**: modified **`wl/select-faces`** — **`SETTIMES=1`**, keep **`pgsysinfo` `SETCLIENTS` through 1024** (do not overwrite with the desktop `…32 64` board list), **`SCALES=100`**, **`RUNTIME=90`**, **`MAX_WORKERS=64`**, metrics on. Full four-face sweep (sockets/TCP × simple/prepared) up to 1024. Earlier scale-100 `select-grid` probe was the warm-up. Do not invent leaderboard rows until that set lands. **IPMI fan collector** (`ipmitool` → `test_metrics_data`) is a follow-up when a box needs it — **super** is the first farm host where IPMI RPM works; skip while fans stay boring under Full Speed, add if Critical/stability returns.
+**Prepared SELECT sockets sweep (2026-12-12, scale 100, desktop probe — not a leaderboard cell):** `pgbench -n -S -T 10 -c … -j … -M prepared pgbench`. Early ridge ~**1.45M** @ 1024c (`MAX_WORKERS=64`). Formal four-face set **2** (**2026-12-13**, `SKIPLATENCY=1`, `SETTIMES=1`, pgsysinfo clients through **1024**, scale 100, 90s): peaks all at **1024** clients — **sockets prepared 1,666,417** (new host best), host prepared **1,474,730**, sockets simple **1,299,251**, host simple **1,129,367**. Still trails siren’s ~2.1M desktop prepared peak. **IPMI fan collector** parked while fans stay boring under Full Speed.
+
+### NUMA SELECT probe (2026-12-13) — first signal
+
+Topology: **2 nodes**, 64c/128t each, ~258 GiB/node, distance 10/32. Desktop-trained ridge params: sockets prepared, **`-j 64`**, scale 100.
+
+Same-day **T=60** sockets prepared (not a results-DB set; log `logs/super-numa-select-probe.log`):
+
+| bind | 256c | 512c |
+|------|-----:|-----:|
+| unbound (systemd) | **1,331,162** | **1,539,900** |
+| node0 `cpunodebind=0` + `membind=0` (PG via `pg_ctl` + pgbench) | **1,540,354** | **1,590,633** |
+
+Node lock helped most at **256** (~**+16%**); at **512** only ~**+3%** — already near the unbound plateau. Node0@256 ≈ unbound@512. CPU mask was node0-only (`0-63,128-191`); `Mems_allowed_list` still showed `0-1` after `pg_ctl` (numastat ~99% node0 private) — next pass should exec the postmaster under `numactl` directly if tightening membind. Optional later: 1024c on one node, node1 repeat. Not blocking ClickBench.
+
+**Interleave of `shared_buffers` is a different question — and scale 100 / 8GB is a bad cell for it.** Working set ~1.5GB fits easily in the pool and in one node’s DRAM; after restart only ~0.5GB was faulted and almost all on node 0. The node0 win above is **CPU co-location**, not buffer-pool policy. A real interleave probe needs large `shared_buffers` (tens of GB), a scale that fills most of it, and backends free on **both** sockets — compare start under `numactl --interleave=all` vs first-touch vs node-bind. Do not conflate that with the one-node pin.
+
+### Next on `super` (queued — do not start yet)
+
+Four-face SELECT set **2** is in. Next major follow-up: **ClickBench** — first 2S cell; compare **CPU 8** and **Hot 8 / memory-shaped** scores against siren / abbey / twilight. Details: [clickbench.md](clickbench.md) § Next. **OSM dropped for now** — boot drive is only ~1 TB; planet needs spare capacity from the pile first (half-planet-in-RAM story waits on that disk).
 
 Unthrottled networked cells on the leaderboard for **TPS**, not for a combined power score. Localhost TCP is **not** a substitute for a remote client or for the Mbps sweep.
 

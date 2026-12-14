@@ -185,7 +185,16 @@ if __name__=='__main__':
         if cmd=='vmstat':
             capture("vm_stat 1")
         elif cmd=='iostat':
-            capture("iostat -d -C -U -K 1")
+            # DISKLIST (comma or space separated BSD names, e.g. disk5,disk7)
+            # selects which devices iostat prints. Without -n, -C truncates the
+            # device list and drops later stripe legs. Default -n 16 shows all.
+            raw = os.environ.get('DISKLIST', '').replace(',', ' ')
+            disks = [d for d in raw.split() if d.startswith('disk')]
+            if disks:
+                n = max(len(disks) + 2, 8)
+                capture("iostat -d -C -U -K -n %d %s 1" % (n, ' '.join(disks)))
+            else:
+                capture("iostat -d -C -U -K -n 16 1")
         elif cmd=='meminfo':
             sys.stderr.write("meminfo unavailable on OS X, skipping\n")
         elif cmd=='power':

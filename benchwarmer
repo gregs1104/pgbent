@@ -401,7 +401,8 @@ OS=`uname`
 if [ "$OSDATA" -eq "1" ]; then
   ./timed-os-stats vmstat > results/$SERVERNAME/$TEST/vmstat.log &
   VMSTAT=$!
-  ./timed-os-stats iostat > results/$SERVERNAME/$TEST/iostat.log &
+  # Darwin timed-os-stats reads DISKLIST (disk5,disk7) to pass devices to iostat.
+  DISKLIST="$DISKLIST" ./timed-os-stats iostat > results/$SERVERNAME/$TEST/iostat.log &
   IOSTAT=$!
   if [ "$OS" = "Linux" ] ; then
     ./timed-os-stats meminfo > results/$SERVERNAME/$TEST/meminfo.log &

@@ -1,0 +1,7 @@
+# osm2pgsql memory setup - 512GB of RAM
+# For hosts like super (~503 GiB). Scale from the 128GB tier (~4×):
+# shared_buffers ~3/8 RAM, effective_cache_size half, maintenance for bulk loads.
+effective_cache_size = 256GB
+shared_buffers = 192GB
+work_mem = 1GB
+maintenance_work_mem = 32GB

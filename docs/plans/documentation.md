@@ -107,7 +107,7 @@ The point of naming SELECT / select-64 / ClickBench / OSM / CBC on the board is 
 | **dur** | **two** points today: `replica`/`fsync=on` (host-chart) and `minimal`/`fsync=off` (fast extras). Room to grow to **four** later (OSM-style durability set) without changing the face |
 | **par** | ordered Ver/W/G ladder (e.g. `17/-/8` · `18/3/8` · `18/8/8` · `19/12/8` · `19/12/16` …); board label stays **par**, ladder detail as today in `reports/cbc-vwg.py` |
 
-Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par). Twilight dur-face fill **done** (2026-12-12): durable **167/168/170–174** plus minimal/off **176–180** (`17/-/8`, `18/8/8`, `18/12/8`, `19/12/8`, `19/12/16`). Skip stock **`18/3/8`** minimal/off.
+Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par). Twilight dur×par grid **complete** (2026-12-13): nine Ver/W/G ticks × two dur faces — durable **167/168/170/171/186/187/172–174** + minimal/off **176/183/177/185/178/188/179/182/180**, including **`19/8/12`** (**187**/**188**). Redraw: `docs/images/cbc-iso-faces-twilight.png`. Soft durable CTAS on **171/173/174** (~5 GB/s) still visible (real mid-band; not noise). Siren PG18 **8/8**/**8/12** hole-fill is separate.
 
 Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
 
@@ -226,8 +226,9 @@ Published studies live under `docs/model/` today. New measured work that is stil
 - [ ] **Linux NUMA on multi-socket** — platform guide (sibling to [linux.md](../platform/linux.md)) for locality, interleave, pinning, and how prepared SELECT / pgbench workers interact with nodes
   - **Why now:** farm finally has a quiet 2S instrument — **`super`** (2× EPYC 7702 / 256 threads). Single-socket desktops never taught this page.
   - **Why careful:** public multi-socket TPS and “just set this sysctl” write-ups are often method-shaped marketing, not reproducible locality studies. Prefer measured cells on `super` with second-grain metrics over lore.
-  - First signal already in results: localhost prepared SELECT peak on `super` (~1.45M) trails a tuned desktop (`siren` ~2.1M) despite far more cores — NUMA / cross-node latency is the leading hypothesis, not “EPYC is slow.”
-  - Scope once re-runs are clean: `numactl` / auto vs interleave vs node-local; postmaster + pgbench placement; `MAX_WORKERS` vs physical cores per node; whether power/`Busy%` climb when TPS does.
+  - First signal (2026-12-13 probe): sockets prepared **`-j 64`**, T=60 — unbound 256/512 ≈ **1.33M / 1.54M**; node0-locked ≈ **1.54M / 1.59M** (~**+16%** at 256, ~**+3%** at 512). Formal set **2** unbound peak still **1.67M** @ 1024. Trails `siren` ~2.1M; locality helps mid-client, less at the plateau. Details: [pgbench-select.md](pgbench-select.md) § NUMA SELECT probe.
+  - Still open for the platform guide: direct postmaster `numactl` (membind stuck after `pg_ctl`), 1024c on one node, interleave control, power/`Busy%` with TPS.
+  - Same host’s other first study: ClickBench scores on `super` — see [clickbench.md](clickbench.md) § Next (`super` face); memory mark expected between 2-channel siren and high-bandwidth abbey.
   - Future home: `docs/platform/linux-numa.md` (or a section under Linux standard OS tuning) + optional measured notes under `docs/model/`
 
 ## Suggested doc structure (when writing)

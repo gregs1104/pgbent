@@ -50,8 +50,11 @@ if [ -s "meminfo.log" ] ; then
     ../../../dirty-plot < meminfo.log > dirtydata.txt
 else
     # Assume Darwin for now, eventually others?
+    # DISKLIST is BSD names (disk5,disk7); timed-os-stats already narrowed
+    # the iostat columns. Pass --disks so documentation matches Linux, and so
+    # csv2gnuplot can stay consistent (Darwin ignores it for row matching).
     echo Processing Darwin formatted log files server $H test $TESTNUM
-    ../../../csv2gnuplot -i iostat.log -d iostat -s "KB/t" -t "pgbench disk" -o iostat
+    ../../../csv2gnuplot -i iostat.log -d iostat -s "KB/t" -t "pgbench disk" --disks=${DISKLIST} -o iostat
     ../../../csv2gnuplot -i vmstat.log -d vmstat -s "wired" -t "pgbench vmstat" -o vmstat
     ../../../util/power-darwin-parse
 fi

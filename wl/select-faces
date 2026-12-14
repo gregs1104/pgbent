@@ -7,10 +7,13 @@
 #
 # First face inits unless SKIPINIT=1 (existing scale-100). The rest always
 # skip init. Board cell: 90s, SETTIMES=2, clients 1 2 4 8 16 32 64, scale 100.
+# High-thread 2S: KEEP_SYSINFO_CLIENTS=1 leaves pgsysinfo SETCLIENTS (e.g. 1024).
+# SKIPLATENCY=1 skips pgbench -l / timing ingest (also settable in config).
 #
 # Usage (from pgbent root):
 #   ./wl/select-faces
 #   SKIPINIT=1 ./wl/select-faces
+#   SKIPLATENCY=1 SETTIMES=1 KEEP_SYSINFO_CLIENTS=1 ./wl/select-faces
 
 cd "$(dirname "$0")/.."
 
@@ -18,19 +21,24 @@ cd "$(dirname "$0")/.."
 ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 
 SCRIPT=select
-SETTIMES=2
-RUNTIME=90
+SETTIMES=${SETTIMES:-2}
+RUNTIME=${RUNTIME:-90}
+SKIPLATENCY=${SKIPLATENCY:-0}
 
 echo "SCRIPT=$SCRIPT" > params
 echo "SETTIMES=$SETTIMES" >> params
 echo "RUNTIME=$RUNTIME" >> params
+echo "SKIPLATENCY=$SKIPLATENCY" >> params
 ./pgsysinfo >> params
 
 # Board cell on top of pgsysinfo's scale/client guesses (last assignment wins).
-cat >> params <<'EOF'
-SCALES=100
-SETCLIENTS="1 2 4 8 16 32 64"
-EOF
+echo "SCALES=100" >> params
+if [ -n "${SETCLIENTS:-}" ]; then
+  echo "SETCLIENTS=\"${SETCLIENTS}\"" >> params
+elif [ "${KEEP_SYSINFO_CLIENTS:-0}" != 1 ]; then
+  echo 'SETCLIENTS="1 2 4 8 16 32 64"' >> params
+fi
+# KEEP_SYSINFO_CLIENTS=1: leave pgsysinfo SETCLIENTS (high-thread 2S grid).
 
 pin() {
   grep -vE "^${1}=" params > params.tmp

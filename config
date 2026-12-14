@@ -140,7 +140,10 @@ MULTI=0
 RECOVERY=10
 
 #
-# Disk inclusion prefix list.  Only active for Linux system monitoring.  Mac systems
-# ignore this in the code, setting it there is only useful for documenting the database disk.
+# Disk list for iostat capture / CSV filter.
+#   Linux: device name prefixes as in `iostat -mx` (e.g. nvm → nvme0n1, or sda).
+#   Darwin: BSD names passed to `iostat` (e.g. disk5,disk7 for a dual-TB5 stripe).
+#           Without this, -C truncates the device columns and drops later legs;
+#           set both stripe members so metrics are labeled disk5_* / disk7_*.
 #
 DISKLIST="nvm"
