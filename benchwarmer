@@ -94,7 +94,7 @@ function get_bgwriter {
   fi
 
   if [ "$SERVER_VERSION" -ge "170000" ]; then
-    BGW=`$TESTPSQL -A -t -F" " -c "SELECT c.num_timed AS checkpoints_timed, c.num_requested AS checkpoints_req, c.buffers_written AS buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, b.buffers_alloc, 0 AS buffers_backend, 0 AS buffers_backend_fsync FROM pg_catalog.pg_stat_checkpointer c,pg_catalog.pg_stat_bgwriter b;"`
+    BGW=`$TESTPSQL -A -t -F" " -c "SELECT c.num_timed AS checkpoints_timed, c.num_requested AS checkpoints_req, c.buffers_written AS buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, 0 AS buffers_backend, b.buffers_alloc, 0 AS buffers_backend_fsync FROM pg_catalog.pg_stat_checkpointer c,pg_catalog.pg_stat_bgwriter b;"`
   else
     BGW=`$TESTPSQL -A -t -F" " -c "select checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,$BACKEND_FSYNC from pg_stat_bgwriter"`
   fi
