@@ -10,6 +10,8 @@ nav_order: 3
 
 Related (text CPU, not I/O class): ClickBench Mac cliffs on `DISTINCT` / sort are largely **collation** — see [Database collation pins]({{ '/platform/collation/' | relative_url }}).
 
+Related (maintenance I/O, not LaunchAgent QoS alone): Abbey CBC **VACUUM** sits around **~1.7 GB/s** even when the same host’s selectr / stripe CTAS·CLUSTER prove the drives can go much faster — treat like the sort cliffs (platform dissect, not “slow SSD”). Queued under Platform / farm ops in the documentation backlog (evidence in `docs/plans/seq-scan-reads.md`).
+
 ### Recommended follow-on: brew default locale (not core PG)
 
 Stock Homebrew clusters inherit libc **`en_US.UTF-8`**. Almost nobody needs linguistic ordering for ordinary SQL; the ~1% who do already know to set ICU / a language locale. Everyone else pays Darwin text-sort tax on `DISTINCT` / `ORDER BY` / text btree (ClickBench Q6/Q13/Q14/Q15-class cliffs).

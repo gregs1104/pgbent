@@ -31,6 +31,7 @@ One plotting stack reading from the results database, without time-averaging awa
 - Fix static scale/client lists in `rates_webreport`
 - Fix zombie files when a benchmark crash leaves OS stats processes behind
 - **Power collector orphans (fixed 2026-12-12):** nested `sudo turbostat` + `Defaults use_pty` left PPID-1 `pgbent_powermon`/`turbostat` piles across cells on **super**. Fix: no nested sudo when already root, `pgbent_powermon stop` after `kill_pg`, sudoers `!use_pty` for powermon
+- **Darwin `powermon stop` stall (fixed 2026-12-15):** Abbey CBC hung ~16h after CTAS — `/usr/local/bin` stop path was Linux-`/proc`-shaped / could fall into the collector; `benchwarmer` waited forever and only redirected stderr. Fix: portable stop + unknown-argv reject + SIGKILL pass; `benchwarmer` bounds stop (~8s) and discards stdout. Re-`cp util/pgbent_powermon /usr/local/bin/` on DUTs after pull (sudoers points there, not the checkout).
 
 ## References
 

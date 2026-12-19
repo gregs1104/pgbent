@@ -71,7 +71,9 @@ CREATE TABLE test_bgwriter(
   buffers_alloc bigint,
   buffers_backend_fsync bigint,
   max_dirty bigint,
-  server text NOT NULL
+  server text NOT NULL,
+  -- pg_stat_io relation extends (PG16+); NULL before 16
+  buffers_extend bigint
 );
 
 DROP TABLE IF EXISTS test_stat_database;

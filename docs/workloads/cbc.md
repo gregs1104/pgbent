@@ -190,31 +190,24 @@ The workload version of CBC also includes a second copy of the `cbc-t02-select-m
 
 ## Storage throughput validation
 
-> **Being re-collected.** The table below was produced by an earlier version of the scripts that built the index before the selects (not the tutorial order) and by a results report that computed the read and write peaks incorrectly. Treat it as history, not as a reference. Current-script results will replace it.
+<!-- cbc-platform-compare:begin -->
 
-To prove that CBC is effective at stressing system storage, four test systems were used:
+Best durable (`replica` / `fsync=on`) peak GB/s on the four stages that have proven useful for platform comparison — **selectr** (cold seq read), **CLUSTER**, **VACUUM (FREEZE)**, and **CTAS**. Bar length is relative to the lead system on that stage (**100%** = that system's value); labels are absolute GB/s. Scale **400** full CBC; each cell is the best durable score that platform has posted for that stage (not necessarily the same Ver/W/G batch). Abbey uses Darwin combined `disk0_MB/s`.
 
-* MacBook Pro 16: M1 Pro CPU, 16GB RAM, 1TB SSD
-* MacBook Air 15: M2 CPU, 8GB RAM, 512GB SSD
-* AMD Ryzen 7700X: 128GB RAM, 2TB SK41 SSD
-* AMD Ryzen 5950X: 128GB RAM, 2TB Inland Performance PCI 4.0 SSD
+![CBC durable — platform best GB/s]({{ '/images/cbc-platform-compare.png' | relative_url }})
 
-Tests tried a range of sizes, and as usual for benchmarking like this 3–4× RAM was enough to reach maximum speed in most tests.
+| cpu | selectr | cluster | vacuum | ctas |
+| --- | --- | --- | --- | --- |
+| R5 9600X | 13.8 | 11.1 | 9.0 | 8.3 |
+| i5-13600K | 13.1 | 10.0 | 10.7 | 9.8 |
+| NVIDIA P4242 | 10.9 | 11.2 | 4.0 | 6.7 |
+| Apple M4 Max Studio | 6.3 | 5.4 | 1.7 | 4.8 |
 
-| CPU | RAM | DB GB | Script | Metric | Best | Max | % Max |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| M1 Pro | 16 | 32 | ctas | R+W | 5107 | 5263 | 97% |
-| M2 Air | 8 | 20 | t00-ctas | R+W | 2556 | 3238 | 79% |
-| R9 5950X | 128 | 384 | selectr | read | 4709 | 5000 | 94% |
-| R9 5950X | 128 | 256 | t00-ctas | write | 4072 | 4300 | 95% |
-| R7 7700X | 128 | 384 | selectr | read | 6240 | 7000 | 89% |
-| R7 7700X | 128 | 384 | t00-ctas | write | 6529 | 6500 | 100% |
+<!-- cbc-platform-compare:end -->
 
-On the Mac, disk I/O data collected with `iostat` groups read and write operations into one total. In theory then, the M1 Pro capable of 5263MB/s writes and slightly higher reads has a true theoretical max combined value of over 10GB/s.
+Regenerate: `MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-platform.py`
 
-Here though, max values for the Mac systems only reflect the one I/O operation that the tests involved exercise. For example, `t00-ctas` only generates write traffic. The max possible on that test is the system's best write speed, not the max possible for the combined R+W metric being measured.
-
-Some other systems were lightly tested as well, and only the systems with strong thermal activity throttling failed to reach the 90% goal development aimed at. The passive cooling of the Mac M2 Air, for example, makes it extremely hard to reach maximum I/O rates within its thermal constraints.
+On Darwin, `iostat` reports combined throughput only (`disk0_MB/s`), so Abbey's stage peaks are that combined figure. Linux cells use the busiest device's peak read (selectr) or max(read, write) (CLUSTER / VACUUM / CTAS).
 
 ## Credits
 

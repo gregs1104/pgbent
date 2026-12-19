@@ -148,6 +148,10 @@ CREATE OR REPLACE VIEW write_internals AS
   round(60*60*buffers_checkpoint * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as chkp_mbph,
   round(60*60*buffers_clean * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as clean_mbph,
   round(60*60*buffers_backend * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as backend_mbph,
+  -- Relation extends (pg_stat_io, PG16+): bulk CREATE INDEX / CLUSTER writes
+  -- that never show up as buffer writes. Overlaps backend_mbph for buffered
+  -- extends (CTAS, COPY), so do not add the two.
+  round(60*60*buffers_extend * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as extend_mbph,
 --pg_size_pretty(round(60*60*buffers_checkpoint * 8192 / extract(epoch from (tests.end_time - tests.start_time)))::bigint) as chkp_bph,
 --pg_size_pretty(round(60*60*buffers_clean * 8192 / extract(epoch from (tests.end_time - tests.start_time)))::bigint) as clean_bph,
 --  pg_size_pretty(round(buffers_checkpoint * 8192 / extract(epoch from (tests.end_time - tests.start_time)))::bigint) as chkp_bytes_per_sec,

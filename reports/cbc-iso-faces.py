@@ -25,11 +25,11 @@ REPO = Path(__file__).resolve().parents[1]
 OUT_DEFAULT = REPO / "docs" / "images" / "cbc-iso-faces-twilight.png"
 
 # Ordered low→high write% (placement on the write% axis).
-# % splits are estimates — TODO measure from CBC rMB/wMB (see documentation.md).
+# % splits are data-only disk ratios (WAL removed) from reports/rw-ratio.sql.
 STAGES = ["selectr", "cluster", "vacuum", "ctas"]
 STAGE_LABELS = {
     "selectr": "selectr\n(0% write)",
-    "cluster": "cluster\n(60% read / 40% write)",
+    "cluster": "cluster\n(55% read / 45% write)",
     "vacuum": "vacuum\n(50% read / 50% write)",
     "ctas": "ctas\n(100% write)",
 }

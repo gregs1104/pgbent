@@ -268,7 +268,7 @@ Record anything that can impersonate a software regression:
 | `/usr/local/bin/pgbent_*` + postgres sudoers | done |
 | `results` + `metrics_info` | done (`metrics_map.csv` loaded) |
 | `server` row (`./dmirow`) | done — H12DSI-N6 / EPYC 7702×256t / 503 GiB DDR4-2667 / Sabrent Rocket 5 1TB |
-| Next studies | **ClickBench set 3 done** (2026-12-13) — score **84** / h8 **447.6**s (trails siren/abbey/twilight despite 192 GB sb). SELECT set **2** done. **OSM deferred** (disk). NUMA parked. |
+| Next studies | SELECT set **2** + ClickBench set **3** done. **OSM deferred** (disk). NUMA parked. **Queued:** extreme **`shared_buffers`** ladder on ~504 GB (first box large enough to observe) — see [pgbench-select.md]({{ '/plans/pgbench-select/' | relative_url }}) § Next on `super`. |
 | PG `conf.d` | **done** (2026-12-13) — bottom `postgresql.conf` overrides removed; `conf/17/conf.d` copied. Active: **`osm-mem-512`** (192GB `shared_buffers`), **`select-clients-1200`**, stock `network` / `osm-sync-fast` / logging / general. Do not edit stock files — flip `.off`/`.conf` |
 | `pgbent` checkout | farm-synced to GitHub `main` (`cf9a78a`); local bootstrap commits may still need push/pull |
 | `DISKLIST` / `SUDODATA` | `nvme0n1` / `1` (tracked `config` delta) |

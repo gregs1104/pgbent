@@ -94,7 +94,15 @@ function get_bgwriter {
   fi
 
   if [ "$SERVER_VERSION" -ge "170000" ]; then
-    BGW=`$TESTPSQL -A -t -F" " -c "SELECT c.num_timed AS checkpoints_timed, c.num_requested AS checkpoints_req, c.buffers_written AS buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, b.buffers_alloc, 0 AS buffers_backend, 0 AS buffers_backend_fsync FROM pg_catalog.pg_stat_checkpointer c,pg_catalog.pg_stat_bgwriter b;"`
+    # buffers_backend(_fsync) left pg_stat_bgwriter in 17; rebuild from
+    # pg_stat_io (relation I/O by everything except checkpointer / bgwriter).
+    # PG18+ can combine multi-block I/O into one op, so divide write_bytes.
+    if [ "$SERVER_VERSION" -ge "180000" ]; then
+      BACKEND_WRITES="coalesce(sum(write_bytes) / 8192, 0)::bigint"
+    else
+      BACKEND_WRITES="coalesce(sum(writes), 0)::bigint"
+    fi
+    BGW=`$TESTPSQL -A -t -F" " -c "SELECT c.num_timed AS checkpoints_timed, c.num_requested AS checkpoints_req, c.buffers_written AS buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, io.buffers_backend, b.buffers_alloc, io.buffers_backend_fsync FROM pg_catalog.pg_stat_checkpointer c, pg_catalog.pg_stat_bgwriter b, (SELECT $BACKEND_WRITES AS buffers_backend, coalesce(sum(fsyncs), 0)::bigint AS buffers_backend_fsync FROM pg_catalog.pg_stat_io WHERE object='relation' AND backend_type NOT IN ('checkpointer','background writer')) io;"`
   else
     BGW=`$TESTPSQL -A -t -F" " -c "select checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,$BACKEND_FSYNC from pg_stat_bgwriter"`
   fi
@@ -108,6 +116,19 @@ function get_bgwriter {
   buffers_backend=$6
   buffers_alloc=$7
   buffers_backend_fsync=$8
+
+  # Relation extends: where bulk writers (CREATE INDEX, CLUSTER, COPY/CTAS
+  # bulk paths) put new pages without a later buffer write. Not additive
+  # with buffers_backend: buffered extends get written again on eviction.
+  buffers_extend=NULL
+  if [ "$SERVER_VERSION" -ge "180000" ]; then
+    buffers_extend=`$TESTPSQL -A -t -c "SELECT coalesce(sum(extend_bytes) / 8192, 0)::bigint FROM pg_catalog.pg_stat_io WHERE object='relation'"`
+  elif [ "$SERVER_VERSION" -ge "160000" ]; then
+    buffers_extend=`$TESTPSQL -A -t -c "SELECT coalesce(sum(extends), 0)::bigint FROM pg_catalog.pg_stat_io WHERE object='relation'"`
+  fi
+  if ! [[ "$buffers_extend" =~ ^[0-9]+$ ]]; then
+    buffers_extend=NULL
+  fi
 }
 
 # Figure out how many transactions per client, then recompute
@@ -359,7 +380,9 @@ if [ "$TESTDB_READY" -eq 1 ] ; then
     START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
   fi
 
-  $RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync')"
+  # Results DBs created before buffers_extend existed pick it up here.
+  $RESULTPSQL -q -c "ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint" >> /dev/null 2>&1
+  $RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync,buffers_extend) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync',$buffers_extend)"
 
   $TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
   $TESTPSQL -c 'SELECT pg_stat_statements_reset()' >> /dev/null 2>&1
@@ -495,9 +518,17 @@ fi
 
 if [ "$SUDODATA" -eq "1" ]; then
   ../../../kill_pg "${POWERSTAT}"
-  # Nested sudo turbostat / use_pty can leave PPID-1 orphans after kill_pg.
+  # Nested sudo turbostat / use_pty / Darwin powermetrics can leave orphans
+  # after kill_pg. Mop-up is best-effort and must not stall the next stage
+  # (Abbey CBC sat ~16h waiting on an unbounded stop).
   if [ -x /usr/local/bin/pgbent_powermon ]; then
-    sudo -n /usr/local/bin/pgbent_powermon stop 2>/dev/null || true
+    sudo -n /usr/local/bin/pgbent_powermon stop >/dev/null 2>&1 &
+    POWERSTOP=$!
+    ( sleep 8; kill -9 "$POWERSTOP" 2>/dev/null ) &
+    POWERSTOP_WATCH=$!
+    wait "$POWERSTOP" 2>/dev/null || true
+    kill "$POWERSTOP_WATCH" 2>/dev/null || true
+    wait "$POWERSTOP_WATCH" 2>/dev/null || true
   fi
 fi
 
@@ -517,6 +548,7 @@ $RESULTPSQL -c "update test_bgwriter set \
   buffers_backend=$buffers_backend - buffers_backend,\
   buffers_alloc=$buffers_alloc - buffers_alloc,\
   buffers_backend_fsync=$buffers_backend_fsync - buffers_backend_fsync, \
+  buffers_extend=$buffers_extend - buffers_extend, \
   max_dirty=1024::bigint * '$max_dirty' \
   WHERE server='${SERVERNAME}' AND test='$TEST'"
 

@@ -33,7 +33,7 @@ platform scatters on
   substitute workload. Republish faces after set **33** (16GB + pin). Lightweight
   demo without `hits.tsv`: `util/collate-bench` + `tests/collate-distinct*.sql`.
   Recipe: [Database collation pins]({{ '/platform/collation/' | relative_url }}).
-- [x] **2S EPYC face (`super`) — done (2026-12-13)** — PG17 set **3**,
+- [x] **2S EPYC face (`super`) — done (2026-12-13)** — prior-gen **cores/watts** reference for the power story (not a Gen5 GB/s chase). PG17 set **3**,
   `osm-mem-512` + `work_mem-16` + builtin `C.UTF-8`, gather 8 / jit off.
   Board-style vs published pins (lower sum / higher score better):
   **c8 37.0** · **h4 385.1** · **h8 447.6** · **cb16 81** · **score 84** ·

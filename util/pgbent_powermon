@@ -26,21 +26,47 @@
 #    postgres ALL = (ALL) NOPASSWD: ALL
 #
 
-# Reap orphans that escaped kill_pg (nested sudo turbostat / use_pty). Exclude
-# this stop process so pkill -f does not kill itself mid-run.
+# Reap orphans that escaped kill_pg (nested sudo turbostat / use_pty / Darwin
+# sudo powermetrics). Never fall through into the collector on a bad argv —
+# an old "stop" that started sampling hung Abbey CBC for ~16h.
 if [ "${1:-}" = "stop" ]; then
     self=$$
-    for pid in $(pgrep -f '/usr/local/bin/pgbent_powermon' 2>/dev/null || true); do
-        [ "$pid" = "$self" ] && continue
-        # Skip other stop invocations.
-        if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q ' pgbent_powermon stop'; then
-            continue
+    is_stop_argv() {
+        local pid=$1 args
+        # Linux: /proc. Darwin (and fallback): ps. Either missing → not a stop.
+        if [ -r "/proc/$pid/cmdline" ]; then
+            args=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+        else
+            args=$(ps -o args= -p "$pid" 2>/dev/null || true)
         fi
+        case "$args" in
+            *'pgbent_powermon stop'*|*'/pgbent_powermon stop'*) return 0 ;;
+            *) return 1 ;;
+        esac
+    }
+    for pid in $(pgrep -f 'pgbent_powermon' 2>/dev/null || true); do
+        [ "$pid" = "$self" ] && continue
+        is_stop_argv "$pid" && continue
         kill "$pid" 2>/dev/null || true
     done
+    # Soft then hard — root children (sudo turbostat / powermetrics) often
+    # ignore a single TERM from a racing stop.
     pkill -f 'turbostat -S --quiet --interval 1' 2>/dev/null || true
     pkill -f '/usr/bin/powermetrics -i 1000' 2>/dev/null || true
+    sleep 0.5
+    for pid in $(pgrep -f 'pgbent_powermon' 2>/dev/null || true); do
+        [ "$pid" = "$self" ] && continue
+        is_stop_argv "$pid" && continue
+        kill -9 "$pid" 2>/dev/null || true
+    done
+    pkill -9 -f 'turbostat -S --quiet --interval 1' 2>/dev/null || true
+    pkill -9 -f '/usr/bin/powermetrics -i 1000' 2>/dev/null || true
     exit 0
+fi
+
+if [ "$#" -gt 0 ]; then
+    echo "usage: pgbent_powermon [stop]" >&2
+    exit 2
 fi
 
 OS=`uname`

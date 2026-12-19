@@ -75,7 +75,9 @@ Node lock helped most at **256** (~**+16%**); at **512** only ~**+3%** — alrea
 
 ### Next on `super` (queued — do not start yet)
 
-Four-face SELECT set **2** is in. Next major follow-up: **ClickBench** — first 2S cell; compare **CPU 8** and **Hot 8 / memory-shaped** scores against siren / abbey / twilight. Details: [clickbench.md](clickbench.md) § Next. **OSM dropped for now** — boot drive is only ~1 TB; planet needs spare capacity from the pile first (half-planet-in-RAM story waits on that disk).
+Four-face SELECT set **2** and ClickBench set **3** are in. **OSM dropped for now** — boot ~1 TB; planet needs spare disk first.
+
+**Extreme `shared_buffers` (wanted).** ~504 GB RAM is the first farm box large enough to **observe** pool sizes that cloud/desktop instances never provisioned for this lab. Queued study (not started): ladder **very large** `shared_buffers` (beyond the current **192 GB** `osm-mem-512` face — toward hundreds of GB / most of DRAM) on SELECT and/or ClickBench Hot faces; watch startup fault-in, NUMA first-touch vs interleave, TPS vs `Busy%`/package watts, and whether the working set ever escapes the pool the way smaller boxes force. This is **why `super` exists** for the memory story — not a densify of the 8 GB SELECT cell. Pair with the interleave note above when the pool is big enough that placement can matter.
 
 Unthrottled networked cells on the leaderboard for **TPS**, not for a combined power score. Localhost TCP is **not** a substitute for a remote client or for the Mbps sweep.
 

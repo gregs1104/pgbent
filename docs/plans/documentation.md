@@ -103,11 +103,11 @@ The point of naming SELECT / select-64 / ClickBench / OSM / CBC on the board is 
 
 | Face | Ticks |
 |------|--------|
-| **write%** | four stages low→high write: `selectr` (~0%) → `cluster` (~40%) → `vacuum` (~50%) → `ctas` (100%) — keep all four. **Estimates** today (CLUSTER reads index+heap for its write; VACUUM need not read the index); axis labels in `reports/cbc-iso-faces.py` |
+| **write%** | four stages low→high write: `selectr` (0%) → `cluster` (45%) → `vacuum` (50%) → `ctas` (100%) — keep all four. Measured data-only disk splits (WAL removed, `reports/rw-ratio.sql`); axis labels in `reports/cbc-iso-faces.py` |
 | **dur** | **two** points today: `replica`/`fsync=on` (host-chart) and `minimal`/`fsync=off` (fast extras). Room to grow to **four** later (OSM-style durability set) without changing the face |
 | **par** | ordered Ver/W/G ladder (e.g. `17/-/8` · `18/3/8` · `18/8/8` · `19/12/8` · `19/12/16` …); board label stays **par**, ladder detail as today in `reports/cbc-vwg.py` |
 
-Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` (write%×par, write%×dur, dur×par). Twilight dur×par grid **complete** (2026-12-13): nine Ver/W/G ticks × two dur faces — durable **167/168/170/171/186/187/172–174** + minimal/off **176/183/177/185/178/188/179/182/180**, including **`19/8/12`** (**187**/**188**). Redraw: `docs/images/cbc-iso-faces-twilight.png`. Soft durable CTAS on **171/173/174** (~5 GB/s) still visible (real mid-band; not noise). Siren PG18 **8/8**/**8/12** hole-fill is separate.
+Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak either), same high-score rule as the Ver/W/G charts. Starter drawing: `docs/images/cbc-iso-cube-starter.png` from `reports/cbc-iso-cube.py`. Face heatmaps (one server): `reports/cbc-iso-faces.py` → e.g. `docs/images/cbc-iso-faces-twilight.png` / `cbc-iso-faces-court.png` (write%×par, write%×dur, dur×par). Twilight dur×par grid **complete** (2026-12-13): nine Ver/W/G ticks × two dur faces — durable **167/168/170/171/186/187/172–174** + minimal/off **176/183/177/185/178/188/179/182/180**, including **`19/8/12`** (**187**/**188**). Redraw: `docs/images/cbc-iso-faces-twilight.png`. Soft durable CTAS on **171/173/174** (~5 GB/s) still visible (real mid-band; not noise). Siren PG18 **8/8**/**8/12** hole-fill is separate. **Court** iso faces **complete** (2026-12-15): durable **16/-/8** (**56**), **18/3/8** (**40**), **18/12/16** (**55**) + `minimal/off` **59** / **58** / **57**. Durability tax clearest on CTAS/VACUUM; selectr already near the ceiling. Redraw: `docs/images/cbc-iso-faces-court.png`.
 
 Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
 
@@ -117,10 +117,28 @@ Shared idea: outer grid is **scale × concurrency**; each iso cube picks three o
   - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes; verbal dimensions; analytics = other spaces; prototype board above; **in-RAM = low scale** for ClickBench
 - [ ] **3×3 iso face-browser prototype (code)** — Matplotlib board: outer scale×concurrency grid; hex-silhouette cubes in filled cells (SELECT, ClickBench, select-64, OSM, CBC); leave empty cells blank
 - [ ] **CBC write% stage splits (measure)** — replace estimated read/write % on the write% axis (`selectr` 0 / `cluster` ~40 / `vacuum` ~50 / `ctas` 100) with measured rMB:wMB (or equivalent) from CBC runs; rationale for the estimate was CLUSTER must read index+data to rewrite, VACUUM need not read the index
+  - **First pass (2026-12-19)** — `reports/rw-ratio.sql` computes all three per test (+ disk minus WAL). Durable host-chart sets, court / siren / twilight agree within ~3 pts on disk:
+
+    | stage | disk w% | disk w% minus WAL | estimate |
+    |-------|---------|-------------------|----------|
+    | selectr | 0.1 | 0.1 | 0 |
+    | INDEX | 22 | 21 | — |
+    | CLUSTER | 52 | 42–45 | ~40 |
+    | VACUUM | 63–67 | ~50 | ~50 |
+    | CTAS | 100 | 100 | 100 |
+
+    Other families (disk / minus WAL): OSM **58–60 / ~52**, pgbench init **73 / 64**. The estimates were data-only splits; the WAL-subtracted disk number reproduces them.
+  - **Logical methods (buffer writes vs blks_read, or vs read+hit) fail on CBC.** CREATE INDEX / CLUSTER write through bulk paths that skip shared buffers (PG16 court **56**: CLUSTER 1.2% buffer-write share while disk shows ~50%); CTAS new-page extends land as `blks_hit`, so read+hit buries writes. They are still fair for buffer-driven loads, on pre-17 rows with real `buffers_backend`: OSM **57.6%**, pgbench init **52%** (vs blks_read). On PG17+, with no backend writes collected yet, OSM drops to **29%**, so don't quote logical numbers from 17+ until the fix has collected new data.
+  - **Collector bug (fixed in `benchwarmer`)** — PG17+ query emitted `buffers_alloc` before the literal `0 AS buffers_backend`, so every PG17+ row has alloc in `buffers_backend` and `buffers_alloc = 0` (why read-only selects showed writes = reads). Now rebuilds backend writes from `pg_stat_io` (17: `writes`; 18+: `write_bytes/8192`). Repair old rows with `regress/bgwriter-pg17-backfill.sql` (not yet run on any DB). Needs farm redeploy (stash → pull → pop).
+  - **Bulk extends now collected (`buffers_extend`, PG16+)** — `pg_stat_io` relation extends (18+: `extend_bytes/8192`) land in `test_bgwriter.buffers_extend` → `write_internals.extend_mbph` → `submission`. That is where CREATE INDEX / CLUSTER bulk writes were hiding (court PG18 cumulative: ~786M blocks under `bulkwrite` extends). Not additive with `backend_mbph`: buffered extends (CTAS/COPY) are written again on eviction. `benchwarmer` adds the column to older results DBs (`ADD COLUMN IF NOT EXISTS`); old rows stay NULL. `rw-ratio.sql` shows it as `w_pct_ext`.
+  - **Disk weaknesses:** includes WAL and any non-PG traffic; meaningless when cached (scale-100 SELECT / hot ClickBench show "99% write" from trickle — `min_mb` floor in the report); Darwin `disk0_MB/s` is combined so no split. `write_internals` `avg_*_MBps` averages device rows instead of summing per second — dilutes on multi-disk hosts.
+  - **Decided (2026-12-19):** iso-face write% labels use disk minus WAL; only change from the estimates is CLUSTER 40% → **45%** (`reports/cbc-iso-faces.py` relabeled). Twilight/court face PNGs redraw after the next all-server CBC sync.
+  - **INDEX (`cbc-t04-index`) explored, not promoted (2026-12-19):** measured **21%** write (disk minus WAL), the only stage between selectr 0 and CLUSTER 45. It stays out of the highlights (platform chart, iso faces) because it ranks platforms the same as CLUSTER: best durable peak GB/s @400, INDEX vs CLUSTER, court **10.4 / 11.2**, siren **9.7 / 11.1**, twilight **8.6 / 10.0** (CLUSTER rebuilds the index, so the overlap is expected). Its peak also hides the 21%: the read scan and the index write come in separate phases that each run ~9–10 GB/s, so only the run average shows the split.
 
 ### Platform / farm ops
 
 - [x] **New farm server onboarding (doc)** — [new-farm-server.md](../platform/new-farm-server.md) + `util/bootstrap-farm-host`; written while bringing **`super`** online (SSH done; results DB / NOPASSWD sudo still open)
+- [ ] **Darwin VACUUM ~1.7 GB/s ceiling (platform dissect)** — Abbey CBC VACUUM stuck ~**1.4–1.7 GB/s** while selectr ~**6 GB/s** and stripe CTAS/CLUSTER **beat** fabric writes (set **41** proved the disk). Same class as ClickBench slow-sort → [collation](../platform/collation.md): document and isolate as a **Darwin platform** concern, not a drive miss. Evidence + queue in [seq-scan-reads.md](seq-scan-reads.md) § Darwin / Mac CBC. Future home: `docs/platform/` Darwin sibling (or section under [darwin.md](../platform/darwin.md))
 
 ### Basic log format
 
@@ -220,11 +238,14 @@ Published studies live under `docs/model/` today. New measured work that is stil
   - Scope: **x86 twilight** and **arm64 court** so far (DGX Spark); Darwin after Linux is understood
   - Early probes: **select-pages** / select-range read at good speed, but index-lookup overhead dominates too much of the path for a pure seq-scan study
   - Current face: CBC **`selectr` / `t02`–`t03`** (and related CBC scan stages) with medium-spacing cuts on batch size (read-ahead → `tests.multi`), then worker / I/O GUCs, densifying hotspots and expanding edges
+  - **Arc closed for storage gen:** Postgres **>14 GB/s** for a cycle finishes pgbent **following the PCIe 5.0 curve** — see [seq-scan-reads.md](seq-scan-reads.md). Publish the measured write-up; do not reopen “chase the SSD rating.”
   - Existing: [seq-scan-reads.md](seq-scan-reads.md) (living study plan); `docs/workloads/cbc.md`; `reports/cbc-best.sql`; Court/twilight CBC sets
   - Future home: `docs/model/`-style measured write-up (or a workloads sibling), not a leaderboard row
 
 - [ ] **Linux NUMA on multi-socket** — platform guide (sibling to [linux.md](../platform/linux.md)) for locality, interleave, pinning, and how prepared SELECT / pgbench workers interact with nodes
   - **Why now:** farm finally has a quiet 2S instrument — **`super`** (2× EPYC 7702 / 256 threads). Single-socket desktops never taught this page.
+  - **Power story:** `super` is also the **prior-gen cores/watts** reference against desktop Gen5 efficiency — same jobs, more sockets thrown at them. Use it that way in power write-ups, not as another PCIe 5.0 GB/s peak hunt.
+  - **Extreme `shared_buffers`:** first farm instance large enough (~504 GB) to watch pools far past desktop norms; queued on [pgbench-select.md](pgbench-select.md) § Next on `super` (not started).
   - **Why careful:** public multi-socket TPS and “just set this sysctl” write-ups are often method-shaped marketing, not reproducible locality studies. Prefer measured cells on `super` with second-grain metrics over lore.
   - First signal (2026-12-13 probe): sockets prepared **`-j 64`**, T=60 — unbound 256/512 ≈ **1.33M / 1.54M**; node0-locked ≈ **1.54M / 1.59M** (~**+16%** at 256, ~**+3%** at 512). Formal set **2** unbound peak still **1.67M** @ 1024. Trails `siren` ~2.1M; locality helps mid-client, less at the plateau. Details: [pgbench-select.md](pgbench-select.md) § NUMA SELECT probe.
   - Still open for the platform guide: direct postmaster `numactl` (membind stuck after `pg_ctl`), 1024c on one node, interleave control, power/`Busy%` with TPS.
