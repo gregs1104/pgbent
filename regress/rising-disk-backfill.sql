@@ -74,13 +74,6 @@ UPDATE server
 SET server_disk = 'Inland Performance 2TB'
 WHERE server = 'rising';
 
-UPDATE submission s
-SET disk = t.server_disk
-FROM tests t
-WHERE s.server = 'rising'
-  AND t.server = s.server
-  AND t.test = s.test;
-
 COMMIT;
 
 -- Sanity
@@ -100,9 +93,3 @@ WHERE t.server = 'rising'
   )
 GROUP BY 1, 2, 3
 ORDER BY 1;
-
-SELECT disk, count(*) AS rows
-FROM submission
-WHERE server = 'rising'
-GROUP BY 1
-ORDER BY 2 DESC;

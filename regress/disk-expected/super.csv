@@ -1,0 +1,11 @@
+set,test,server_disk,db_disks
+1,5,,nvme0n1
+1,6,,nvme0n1
+1,7,,nvme0n1
+1,8,,nvme0n1
+1,9,,nvme0n1
+1,10,,nvme0n1
+1,11,,nvme0n1
+1,12,,nvme0n1
+1,13,,nvme0n1
+1,18,,nvme0n1

@@ -1396,6 +1396,50 @@ to the first `-`. It runs `./wipe_server <server>`, unpacks into `results/`, and
   (including `<server>-results.sql`) and as a timestamped tar.gz on `$ARCHIVE`.
   `./download` also keeps those tar.gz files under `archive/` on the assembly machine.
 
+### Disk history correction (2026-12-20)
+
+The `server_disk` / `db_disks` audit was applied on the analysis DB first, but
+an upload replaces that server's data centrally, so every node needs its own
+share before its next `./upload` or the next import undoes the fix. Order on
+each node, from the checkout root:
+
+1. Farm git sync (stash → `git pull --ff-only` → pop; verify `config` delta).
+2. Schema: run only the 2026-12 `prequel.sql` statements
+   (`ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint;`
+   `ALTER TABLE tests ADD COLUMN IF NOT EXISTS db_disks text;`) via `$RESULTPSQL`.
+3. Node-specific metric imports first (twilight only): `./metrics2csv <test> twilight`
+   **one test at a time** for the list in `docs/plans/documentation.md`
+   (never `recurse`).
+4. `regress/db-disks-backfill.sql` — explicit stripes plus the per-set
+   busiest-device baseline (one full scan of `test_metrics_data`).
+5. Per-host `server_disk` fix, then per-test `db_disks` from mounts:
+
+   | Node | `server_disk` script | `db-disks-from-mounts.py` |
+   |------|----------------------|---------------------------|
+   | siren | `regress/siren-disk-backfill.sql` | `--server siren` |
+   | twilight | `regress/twilight-disk-backfill.sql` | `--server twilight` |
+   | abbey, court, super, decade | — (step 4 covers abbey 40/41) | — |
+   | rising (offline) | analysis DB after re-import: `rising-cpu-backfill.sql`, `rising-disk-backfill.sql` | `--server rising` |
+   | friday (retired) | analysis DB after re-import: `friday-disk-backfill.sql` | — (no mount tables) |
+
+   ```bash
+   source ./config
+   export RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
+   $RESULTPSQL -f regress/siren-disk-backfill.sql
+   python3 regress/db-disks-from-mounts.py --server siren | $RESULTPSQL
+   python3 regress/db-disks-from-mounts.py --server siren --check   # 0 to change
+   ```
+6. Verify against the audited answer before uploading:
+   `python3 regress/disk-check.py --server <node>` compares every test's
+   `server_disk` / `db_disks` with `regress/disk-expected/<node>.csv` (exported
+   from the analysis DB after the audit). It must report 0 mismatches and 0
+   missing; tests newer than the manifest are counted but unchecked (benchwarmer
+   stamped those; abbey 40/41 come from step 4). Stop and investigate any
+   mismatch — don't upload over it.
+7. Greg runs `./upload` (agents never run it). From that dump on, the server's
+   central data is clean. On the analysis DB, after `./download`: re-apply
+   `reports/write_internals.sql`, then rebuild `reports/submission.sql`.
+
 ## Migrating the results database across a major upgrade
 
 When the host that holds the **results** database moves to a new PostgreSQL major

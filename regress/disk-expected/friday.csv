@@ -1,0 +1,10 @@
+set,test,server_disk,db_disks
+1,4,Apple AP2048Z,disk0
+1,5,Apple AP2048Z,disk0
+1,6,Apple AP2048Z,disk0
+1,7,Apple AP2048Z,disk0
+1,30,Apple AP2048Z,disk0
+2,32,SK41 2TB,none
+2,33,SK41 2TB,none
+3,34,Apple AP2048Z,disk0
+4,39,Apple AP2048Z,disk0

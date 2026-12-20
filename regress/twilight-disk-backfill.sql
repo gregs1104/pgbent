@@ -47,11 +47,6 @@ UPDATE tests SET server_disk = 'Fury G5 4TB'
 WHERE server = 'twilight' AND set >= 113 AND set <> 114
   AND coalesce(server_disk, '') = '';
 
-UPDATE submission s SET disk = t.server_disk
-FROM tests t
-WHERE s.server = 'twilight' AND t.server = s.server AND t.test = s.test
-  AND s.disk IS DISTINCT FROM t.server_disk;
-
 COMMIT;
 
 SELECT server_disk, count(*) AS tests, min(set) AS first_set, max(set) AS last_set,

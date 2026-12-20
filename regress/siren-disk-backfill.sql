@@ -14,11 +14,6 @@ BEGIN;
 UPDATE tests SET server_disk = 'FireCuda 530 4TB'
 WHERE server = 'siren' AND set BETWEEN 4 AND 7;
 
-UPDATE submission s SET disk = t.server_disk
-FROM tests t
-WHERE s.server = 'siren' AND t.server = s.server AND t.test = s.test
-  AND t.set BETWEEN 4 AND 7;
-
 COMMIT;
 
 SELECT set, server_disk, count(*) AS tests

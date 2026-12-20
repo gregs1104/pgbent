@@ -15,12 +15,21 @@ every test, so drives can be followed per test by mount name:
      /fury0 vs /fury1 without hardcoding set numbers).
   3. Historical sets: TIMELINES maps (first_set, last_set) -> mount list.
 
+Run from the checkout root (reads results/<server>/<test>/). Queries the
+results DB with $RESULTPSQL when set, else 'psql -d results'. On a farm node:
+
+  source ./config
+  export RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
+  python3 regress/db-disks-from-mounts.py --server siren --check
+  python3 regress/db-disks-from-mounts.py --server siren | $RESULTPSQL
+
   python3 regress/db-disks-from-mounts.py | psql -d results
   python3 regress/db-disks-from-mounts.py --check
   python3 regress/db-disks-from-mounts.py --server twilight --check
 """
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -108,7 +117,7 @@ def parse_pg_settings(path):
 
 def tests(server):
     out = subprocess.run(
-        ["psql", "-d", "results", "-Atc",
+        shlex.split(os.environ.get("RESULTPSQL", "psql -d results")) + ["-Atc",
          "SELECT set, test, coalesce(db_disks,'') FROM tests "
          f"WHERE server='{server}' ORDER BY test"],
         check=True, capture_output=True, text=True).stdout
