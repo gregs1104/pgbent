@@ -264,11 +264,14 @@ Rules for running studies in parallel:
       those. Watch for `WARNING: database disk … does not match DISKLIST`. Darwin:
       `DISKLIST` (BSD names, e.g. `disk5,disk7`) narrows iostat capture and is stored
       as `db_disks` as given.
-- [ ] Results DB schema current: apply new dated `prequel.sql` blocks by hand
+- [ ] Results DB schema current: after the farm git sync (stash → pull → pop) brings
+      in the new `prequel.sql` block, apply only its new statements by hand
       (`benchwarmer` does no schema changes). The 2026-12 block adds
       `test_bgwriter.buffers_extend` and `tests.db_disks`; without them the
-      `benchwarmer` bgwriter insert and `tests` update fail. Run only the new
-      statements, never the whole file on an existing DB (it drops/recreates tables).
+      `benchwarmer` bgwriter insert and `tests` update fail. Never run the whole file
+      on an existing DB (it drops/recreates tables). Do **not** install
+      `write_internals` / `submission` on a farm node (see the upload note below);
+      those views are rebuilt only on the analysis DB.
 - [ ] Install sudo helpers in /usr/local/bin with NOPASSWD rules (see each script header):
       util/pgbent_tune (governor=performance, readahead 4096, fstrim)
       util/pgbent_powermon (power sampling; set SUDODATA=1 in tracked config on the DUT)

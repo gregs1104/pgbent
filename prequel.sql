@@ -465,6 +465,7 @@ ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint;
 -- 2026-12-20 Database devices per test (space-separated whole disks, 'none'
 -- for remote-server client runs); benchwarmer stamps it, write_internals
 -- sums disk MB/s over it. Backfill history with regress/db-disks-backfill.sql
--- then regress/db-disks-from-mounts.py. Re-apply reports/write_internals.sql.
+-- then regress/db-disks-from-mounts.py. Analysis DB only: re-apply
+-- reports/write_internals.sql + submission.sql there, never on a farm node.
 ALTER TABLE tests ADD COLUMN IF NOT EXISTS db_disks text;
 
