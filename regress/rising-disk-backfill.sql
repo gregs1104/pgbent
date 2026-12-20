@@ -62,6 +62,14 @@ SET server_disk = r.disk
 FROM resolved r
 WHERE t.server = 'rising' AND t.set = r.set;
 
+-- Sets 75-78 are titled "Rocket 2TB 22.04" but ran on the /inland mount
+-- (nvme0n1) at Inland-class 3.0-4.4 GB/s; the Rocket peaked 6.1-6.65 GB/s in
+-- sets 63-67 and left rising after set 67 (2022-07-19). Title carry-over from
+-- the 22.04 rename, so stamp the drive that actually ran (2026-12-20 audit).
+UPDATE tests
+SET server_disk = 'Inland Performance 2TB'
+WHERE server = 'rising' AND set BETWEEN 75 AND 78;
+
 UPDATE server
 SET server_disk = 'Inland Performance 2TB'
 WHERE server = 'rising';

@@ -117,9 +117,12 @@ function get_bgwriter {
   buffers_alloc=$7
   buffers_backend_fsync=$8
 
-  # Relation extends: where bulk writers (CREATE INDEX, CLUSTER, COPY/CTAS
-  # bulk paths) put new pages without a later buffer write. Not additive
-  # with buffers_backend: buffered extends get written again on eviction.
+  # Relation extends from pg_stat_io: new pages added through shared buffers
+  # (CTAS, COPY, VACUUM FULL). Largely the same blocks as buffers_backend,
+  # which counts them again when the ring evicts them, so not additive.
+  # CREATE INDEX and CLUSTER use the smgr bulk-write path, which pg_stat_io
+  # does not count at all (verified PG18, court 2026-12-19): their writes
+  # are invisible here; only disk I/O sees them.
   buffers_extend=NULL
   if [ "$SERVER_VERSION" -ge "180000" ]; then
     buffers_extend=`$TESTPSQL -A -t -c "SELECT coalesce(sum(extend_bytes) / 8192, 0)::bigint FROM pg_catalog.pg_stat_io WHERE object='relation'"`
@@ -129,6 +132,45 @@ function get_bgwriter {
   if ! [[ "$buffers_extend" =~ ^[0-9]+$ ]]; then
     buffers_extend=NULL
   fi
+}
+
+# Physical disks holding the database: data directory, pg_wal, tablespaces.
+# Linux resolves each filesystem through partitions / md / LVM to the
+# whole disks iostat reports, so OSM source, temp, and root/log disks on
+# the same host stay out of the disk MB/s accounting no matter how loose
+# DISKLIST is. Darwin uses DISKLIST as given (APFS/AppleRAID mapping is
+# not automated). Empty when the server is remote or nothing resolves.
+function get_db_disks {
+  DB_DISKS=""
+  if [ "$(uname)" = "Darwin" ] ; then
+    DB_DISKS=`echo "$DISKLIST" | tr ', ' '\n\n' | grep '^disk' | sort -u | tr '\n' ' ' | sed 's/ *$//'`
+    return
+  fi
+  case "$TESTHOST" in
+    localhost|127.0.0.1|::1|"") ;;
+    *) if [ "$SOCKETS" != "1" ] ; then DB_DISKS="none" ; return ; fi ;;
+  esac
+  command -v lsblk >/dev/null 2>&1 || return
+  local dirs
+  dirs=`$TESTPSQL -A -t -c "SELECT setting FROM pg_settings WHERE name='data_directory' UNION ALL SELECT setting || '/pg_wal' FROM pg_settings WHERE name='data_directory' UNION ALL SELECT pg_tablespace_location(oid) FROM pg_tablespace WHERE pg_tablespace_location(oid) <> ''" 2>/dev/null`
+  local d src
+  DB_DISKS=`for d in $dirs ; do
+      src=\`df --output=source "$d" 2>/dev/null | tail -n +2\`
+      case "$src" in /dev/*) lsblk -rsno NAME,TYPE "$src" 2>/dev/null | awk '$2=="disk" {print $1}' ;; esac
+    done | sort -u | tr '\n' ' ' | sed 's/ *$//'`
+  # csv2gnuplot imports iostat rows containing any comma-separated DISKLIST
+  # entry as a substring; a database disk that matches none is never stored.
+  local pat matched
+  for d in $DB_DISKS ; do
+    matched=0
+    IFS=',' read -ra pats <<< "$DISKLIST"
+    for pat in "${pats[@]:-}" ; do
+      case "$d" in *"$pat"*) matched=1 ;; esac
+    done
+    if [ "$matched" -eq 0 ] ; then
+      echo "WARNING:  database disk $d does not match DISKLIST='$DISKLIST'; its iostat rows will not be imported"
+    fi
+  done
 }
 
 # Figure out how many transactions per client, then recompute
@@ -380,8 +422,6 @@ if [ "$TESTDB_READY" -eq 1 ] ; then
     START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
   fi
 
-  # Results DBs created before buffers_extend existed pick it up here.
-  $RESULTPSQL -q -c "ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint" >> /dev/null 2>&1
   $RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync,buffers_extend) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync',$buffers_extend)"
 
   $TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
@@ -564,7 +604,9 @@ fi
 
 # Save database size at the end to support init case
 DBSIZE=`$TESTPSQL -A -t -c "select pg_database_size(current_database())"`
-$RESULTPSQL -c "update tests set dbsize=${DBSIZE},server_mem_gb=${MEMGB},server_cpu='${SERVERCPU}',server_os_release='${OSREL}',server_disk='${SERVERDISK}',uname='${UNAME}' WHERE server='${SERVERNAME}' AND test='${TEST}'"
+get_db_disks
+echo "Database disks: ${DB_DISKS:-unknown}"
+$RESULTPSQL -c "update tests set dbsize=${DBSIZE},server_mem_gb=${MEMGB},server_cpu='${SERVERCPU}',server_os_release='${OSREL}',server_disk='${SERVERDISK}',uname='${UNAME}',db_disks=nullif('${DB_DISKS}','') WHERE server='${SERVERNAME}' AND test='${TEST}'"
 
 # Stats and buffer cache data are spoiled very fast by post processing, grab them as early as feasible
 

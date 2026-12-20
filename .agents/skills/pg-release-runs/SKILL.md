@@ -252,7 +252,19 @@ Rules for running studies in parallel:
       `iostat` / `lsblk` (no `/dev/` prefix). Default in `config` is `DISKLIST="sda"`.
       NVMe hosts need something like `DISKLIST="nvme0n1"`. Wrong or stale values mean
       `metrics2csv` / `csv2gnuplot` produce no `iostat.csv`, so disk metrics never land
-      in `test_metrics_data` (seen on court until corrected). Darwin ignores this.
+      in `test_metrics_data` (seen on court until corrected). On Linux `DISKLIST` only
+      decides which devices get *imported* (comma-separated substrings; a loose `nvme`
+      is fine and keeps side disks observable). Which devices count as the database is
+      detected per test by `benchwarmer` (data dir + `pg_wal` + tablespaces → whole
+      disks via `lsblk`) into `tests.db_disks`; `write_internals` disk MB/s sums only
+      those. Watch for `WARNING: database disk … does not match DISKLIST`. Darwin:
+      `DISKLIST` (BSD names, e.g. `disk5,disk7`) narrows iostat capture and is stored
+      as `db_disks` as given.
+- [ ] Results DB schema current: apply new dated `prequel.sql` blocks by hand
+      (`benchwarmer` does no schema changes). The 2026-12 block adds
+      `test_bgwriter.buffers_extend` and `tests.db_disks`; without them the
+      `benchwarmer` bgwriter insert and `tests` update fail. Run only the new
+      statements, never the whole file on an existing DB (it drops/recreates tables).
 - [ ] Install sudo helpers in /usr/local/bin with NOPASSWD rules (see each script header):
       util/pgbent_tune (governor=performance, readahead 4096, fstrim)
       util/pgbent_powermon (power sampling; set SUDODATA=1 in config)

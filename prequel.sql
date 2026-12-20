@@ -459,3 +459,12 @@ WHERE
   (mi.uname=t.uname OR mi.uname IS null OR mi.uname='Database')
 ;
 
+-- 2026-12-19 pg_stat_io relation extends (PG16+); benchwarmer inserts this column.
+ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint;
+
+-- 2026-12-20 Database devices per test (space-separated whole disks, 'none'
+-- for remote-server client runs); benchwarmer stamps it, write_internals
+-- sums disk MB/s over it. Backfill history with regress/db-disks-backfill.sql
+-- then regress/db-disks-from-mounts.py. Re-apply reports/write_internals.sql.
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS db_disks text;
+

@@ -3,9 +3,9 @@
 --   w_pct_read   cluster buffer writes (checkpoint+clean+backend) vs blks_read
 --   w_pct_rdhit  same writes vs blks_read + blks_hit (logical fetches)
 --   w_pct_ext    buffer writes + relation extends (buffers_extend, PG16+)
---                vs blks_read; catches CREATE INDEX / CLUSTER bulk writes,
---                double counts buffered extends (CTAS/COPY) that are later
---                written again on eviction
+--                vs blks_read; double counts buffered extends (CTAS/COPY)
+--                that are later written again on eviction, and still misses
+--                CREATE INDEX / CLUSTER (smgr bulk write, not in pg_stat_io)
 --   w_pct_disk   iostat: avg write MB/s vs avg read MB/s, summed across
 --                devices each second (includes WAL and any non-PG traffic)
 --   w_pct_data   disk method with wal_written taken off the write side
@@ -32,6 +32,7 @@ WITH t AS (
     substring(t.server_version FROM 'PostgreSQL ([0-9]+)')::int AS ver,
     extract(epoch FROM t.end_time - t.start_time)::numeric AS secs,
     t.wal_written,
+    nullif(btrim(t.db_disks), '') AS db_disks,
     b.buffers_checkpoint + b.buffers_clean
       + CASE WHEN substring(t.server_version FROM 'PostgreSQL ([0-9]+)')::int >= 17
               AND b.buffers_alloc = 0 THEN 0
@@ -44,12 +45,14 @@ WITH t AS (
   WHERE t.server = :'server' AND t.set = :set
 ),
 sec AS (
-  SELECT m.server, m.test, m.collected,
+  SELECT m.server, m.test, date_trunc('second', m.collected) AS sec,
     sum(m.value) FILTER (WHERE m.metric LIKE '%\_rMB/s') AS r,
     sum(m.value) FILTER (WHERE m.metric LIKE '%\_wMB/s') AS w
   FROM test_metrics_data m
   JOIN t USING (server, test)
-  WHERE m.metric LIKE '%\_rMB/s' OR m.metric LIKE '%\_wMB/s'
+  WHERE (m.metric LIKE '%\_rMB/s' OR m.metric LIKE '%\_wMB/s')
+    AND (t.db_disks IS NULL
+         OR split_part(m.metric, '_', 1) = ANY(string_to_array(t.db_disks, ' ')))
   GROUP BY 1, 2, 3
 ),
 disk AS (

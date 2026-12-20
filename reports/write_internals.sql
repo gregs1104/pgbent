@@ -148,9 +148,10 @@ CREATE OR REPLACE VIEW write_internals AS
   round(60*60*buffers_checkpoint * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as chkp_mbph,
   round(60*60*buffers_clean * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as clean_mbph,
   round(60*60*buffers_backend * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as backend_mbph,
-  -- Relation extends (pg_stat_io, PG16+): bulk CREATE INDEX / CLUSTER writes
-  -- that never show up as buffer writes. Overlaps backend_mbph for buffered
-  -- extends (CTAS, COPY), so do not add the two.
+  -- Relation extends (pg_stat_io, PG16+): new pages added via shared buffers
+  -- (CTAS, COPY). Overlaps backend_mbph (same blocks, written again on
+  -- eviction), so do not add the two. CREATE INDEX / CLUSTER bulk writes
+  -- are NOT counted by pg_stat_io (smgr bulk-write path); use disk MB/s.
   round(60*60*buffers_extend * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024) as extend_mbph,
 --pg_size_pretty(round(60*60*buffers_checkpoint * 8192 / extract(epoch from (tests.end_time - tests.start_time)))::bigint) as chkp_bph,
 --pg_size_pretty(round(60*60*buffers_clean * 8192 / extract(epoch from (tests.end_time - tests.start_time)))::bigint) as clean_bph,
@@ -169,42 +170,52 @@ CREATE OR REPLACE VIEW write_internals AS
   round(100.0 * blks_hit / (blks_read + blks_hit)) as hit_pct,
   round(blks_hit * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024,1) AS hit_mbps,
   round(blks_read * 8192 / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024,1) AS read_mbps,
+  -- Sort/hash spill files written (pg_stat_database.temp_bytes), averaged
+  -- over the whole run; a spill burst is much faster than this.
+  round(temp_bytes / extract(epoch from (tests.end_time - tests.start_time)) / 1024 / 1024,1) AS temp_mbps,
 --  pg_size_pretty(round(wal_written / extract(epoch from (tests.end_time - tests.start_time)))::bigint) AS wal_bps,
   round(wal_written / 1024 / 1024 / extract(epoch from (tests.end_time - tests.start_time)),1) AS wal_mbps,
+  dbdev.db_disks,
+  -- Disk MB/s: sum the database's devices (dbdev below) each second, then
+  -- avg / max over seconds, so stripes (Abbey disk5+disk7, md members)
+  -- report the aggregate while OSM source, temp, and root/log disks on the
+  -- same host stay out. Darwin diskN_MB/s is read+write combined, so it
+  -- feeds both the read and write columns. Linux device rows in one sample
+  -- differ by microseconds, hence the date_trunc.
   (
-  SELECT round(avg(test_metrics_data.value)) FROM test_metrics_data
-  WHERE
-    tests.server=test_metrics_data.server AND
-    tests.test=test_metrics_data.test AND
-    -- TODO Support secondary Mac disks
-    (test_metrics_data.metric='disk0_MB/s' OR test_metrics_data.metric LIKE '%wMB/s')
+  SELECT round(avg(sec_mbps)) FROM (
+    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
+    WHERE tests.server=d.server AND tests.test=d.test AND
+      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
+      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+    GROUP BY date_trunc('second', d.collected)) s
   ) AS avg_write_MBps,
   (
-  SELECT round(max(test_metrics_data.value)) FROM test_metrics_data
-  WHERE
-    tests.server=test_metrics_data.server AND
-    tests.test=test_metrics_data.test AND
-    -- TODO Support secondary Mac disks
-    (test_metrics_data.metric='disk0_MB/s' OR test_metrics_data.metric LIKE '%wMB/s')
+  SELECT round(max(sec_mbps)) FROM (
+    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
+    WHERE tests.server=d.server AND tests.test=d.test AND
+      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
+      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+    GROUP BY date_trunc('second', d.collected)) s
   ) AS max_write_MBps,
   (
-  SELECT round(avg(test_metrics_data.value)) FROM test_metrics_data
-  WHERE
-    tests.server=test_metrics_data.server AND
-    tests.test=test_metrics_data.test AND
-    -- TODO Support secondary Mac disks
-    (test_metrics_data.metric='disk0_MB/s' OR test_metrics_data.metric LIKE '%rMB/s')
+  SELECT round(avg(sec_mbps)) FROM (
+    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
+    WHERE tests.server=d.server AND tests.test=d.test AND
+      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
+      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+    GROUP BY date_trunc('second', d.collected)) s
   ) AS avg_read_MBps,
   (
-  SELECT round(max(test_metrics_data.value)) FROM test_metrics_data
-  WHERE
-    tests.server=test_metrics_data.server AND
-    tests.test=test_metrics_data.test AND
-    -- TODO Support secondary Mac disks
-    (test_metrics_data.metric='disk0_MB/s' OR test_metrics_data.metric LIKE '%rMB/s')
+  SELECT round(max(sec_mbps)) FROM (
+    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
+    WHERE tests.server=d.server AND tests.test=d.test AND
+      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
+      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+    GROUP BY date_trunc('second', d.collected)) s
   ) AS max_read_MBps,
-  -- Average queue depth: each second take the deepest aqu-sz across devices,
-  -- then average those (Mac has no aqu-sz → NULL). Same idea as cbc-best aqu_sz.
+  -- Average queue depth: each second take the deepest aqu-sz across the
+  -- database devices, then average those (Mac has no aqu-sz → NULL).
   (
   SELECT round(avg(sec_aqu)::numeric, 1)
   FROM (
@@ -213,8 +224,9 @@ CREATE OR REPLACE VIEW write_internals AS
     WHERE
       tests.server = d.server AND
       tests.test = d.test AND
-      d.metric LIKE '%\_aqu-sz' ESCAPE '\'
-    GROUP BY d.collected
+      d.metric LIKE '%\_aqu-sz' ESCAPE '\' AND
+      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+    GROUP BY date_trunc('second', d.collected)
   ) s
   ) AS aqu_sz,
   (
@@ -270,6 +282,25 @@ JOIN testset ON
   testset.set = tests.set AND testset.server = tests.server
 LEFT JOIN test_buffercache_summary buf ON
   buf.test = tests.test AND buf.server = tests.server
+-- Database devices: tests.db_disks (benchwarmer, data dir + pg_wal +
+-- tablespaces). Older rows without it fall back to the test's busiest
+-- device, which never mixes in a side disk but undercounts a stripe until
+-- db_disks is backfilled (regress/db-disks-backfill.sql).
+CROSS JOIN LATERAL (
+  SELECT
+    coalesce(nullif(btrim(tests.db_disks), ''), busiest.dev) AS db_disks,
+    coalesce(string_to_array(nullif(btrim(tests.db_disks), ''), ' '),
+             ARRAY[busiest.dev]) AS devs
+  FROM (
+    SELECT (
+      SELECT split_part(m.metric, '_', 1)
+      FROM test_metrics_data m
+      WHERE m.server = tests.server AND m.test = tests.test AND
+        (m.metric ~ '^disk[0-9]+_MB/s$' OR m.metric ~ '_[rw]MB/s$') AND
+        nullif(btrim(tests.db_disks), '') IS NULL
+      GROUP BY 1 ORDER BY sum(m.value) DESC LIMIT 1) AS dev
+  ) busiest
+) dbdev
 WHERE
   extract(epoch from (tests.end_time - tests.start_time))::bigint > 0
 ORDER BY tests.server,tests.server_cpu,tests.server_mem_gb,

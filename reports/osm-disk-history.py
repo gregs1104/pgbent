@@ -82,10 +82,13 @@ RATED_LINE_COLOR = "#444444"
 
 # Published-cycle overrides for the rated ceiling. Late hardware that still ran
 # PostgreSQL N must not own that major's disk story when a public write-up
-# already named the drive. PG17: Crucial T705
+# already named the drive. Crucial T705 arrived late in the PG16 cycle (May
+# 2024 evaluation for PG17); PG16's published cycle was PCIe 4.0 SK41 2TB, and
+# PG17's was Crucial T705
 # (https://www.crunchydata.com/blog/loading-the-world-openstreetmap-import-in-under-4-hours);
-# Fury G5 arrived only at the end of that cycle.
+# Fury G5 arrived only at the end of PG17.
 RATED_CEILING_OVERRIDE: dict[int, str] = {
+    16: "SK41 2TB",
     17: "Crucial T705 2TB",
 }
 

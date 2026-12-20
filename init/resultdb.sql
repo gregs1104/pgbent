@@ -42,7 +42,10 @@ CREATE TABLE tests(
   uname text,
   server_disk text,
   client_info text,
-  category text
+  category text,
+  -- Space-separated iostat device names holding the database (data dir,
+  -- pg_wal, tablespaces). Disk MB/s reports sum only these; NULL = unknown.
+  db_disks text
   );
 
 DROP TABLE IF EXISTS timing;
@@ -72,7 +75,8 @@ CREATE TABLE test_bgwriter(
   buffers_backend_fsync bigint,
   max_dirty bigint,
   server text NOT NULL,
-  -- pg_stat_io relation extends (PG16+); NULL before 16
+  -- pg_stat_io relation extends (PG16+); NULL before 16. Shared-buffer extends
+  -- only (CTAS/COPY); CREATE INDEX / CLUSTER bulk writes are not counted
   buffers_extend bigint
 );
 

@@ -26,6 +26,7 @@ platform scatters on
 ## Next
 
 - [x] **AMD face (siren)** — set **122** on the board (`R5 9600X`); local pin is **work_mem=1GB** + parallel=8/jit=off. Still want a matching **work_mem=16GB** rerun before calling the AMD cell final.
+- [x] **Temp spill vs `work_mem` (2026-12-20)** — `write_internals.temp_mbps` (from `pg_stat_database.temp_bytes`, whole-run average) now flows into `submission`. Every 16GB face set spills **0 bytes**; the 1GB sets spill on Linux in exactly three queries: **Q17** (~1.1 GB, ~7–10% slower), **Q19** (~9.5 GB, ~10–13%), **Q33** (~17 GB, **25–33%** slower — the only spill that really costs). Abbey 1GB (set **23**) also spills on Q5/6/9/10/18/32/34/35 (~0.2–15 GB) with almost no runtime cost — Darwin plans spill where Linux does not. Abbey set **31** (256MB) spilled 163 GB on the load test.
 - [x] **Q14 Darwin cliff = collation** — stock Q14-shaped
   `COUNT(DISTINCT searchphrase)` on abbey was ~**160s** hot; `COLLATE "C"` ~
   **10.6s** (~**15×**), in line with Linux. Whole-DB pin **builtin `C.UTF-8`**
