@@ -1214,9 +1214,12 @@ still land in `tests` + `artifacts` like OSM. First example: **ClickBench**
 4. **Split load vs query into two tests (NEWINIT pattern).** pgbench already
    records init as its own `:-i` row so metview can show the build; do the
    same for external kits:
-   - **`clickbench-load`** — intentional `dropdb`/`createdb` of `TESTDB`,
-     `pg_terminate_backend` first (collector reconnect test), fresh
-     `CREATE EXTENSION` (package smoke), COPY + `VACUUM ANALYZE`. Emit
+   - **`clickbench-load`** — recreates `hits` in the existing `TESTDB`,
+     COPY + `VACUUM ANALYZE`. The fresh `dropdb`/`createdb` + `CREATE
+     EXTENSION` (package smoke, locale pin) is `util/clickbench initdb`, run
+     by `wl/clickbench` / `wl/clickbench-pair` **before** `benchwarmer`:
+     collectors connect to `TESTDB` at test start and never reconnect, and
+     `benchwarmer` stops with an error if `TESTDB` is missing. Emit
      `Load time:` / `Data size:`. Stresses
      `max_parallel_maintenance_workers` (and indexes if using an indexed face).
    - **`clickbench`** — queries only on existing `hits`; emit 43×

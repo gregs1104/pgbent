@@ -281,34 +281,50 @@ RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
 echo Running tests using:  $TESTPSQL
 echo Storing results using:  $RESULTPSQL
 
-# External BENCHBIN loads (ClickBench) create TESTDB themselves. Probe first
-# so a missing DB does not leave empty strings for bigint columns on INSERT.
-TESTDB_READY=1
-if ! $TESTPSQL -Atc "SELECT 1" >/dev/null 2>&1; then
-  TESTDB_READY=0
-  echo "TESTDB $TESTDB not reachable yet (workload will create it)"
+# Both databases must exist before benchwarmer runs: collectors connect to
+# TESTDB at test start and never reconnect, so workloads create it (with
+# pg_buffercache and pg_stat_statements) beforehand. $1=label $2=database
+# $3=psql for it $4=psql for the same server's postgres DB $5=fix hint.
+function require_db {
+  local err
+  if err=`$3 -Atc "SELECT 1" 2>&1 >/dev/null`; then
+    return 0
+  fi
+  echo "ERROR: cannot connect to $1 database \"$2\":"
+  echo "  $err" | head -n 3
+  if $4 -Atc "SELECT 1" >/dev/null 2>&1; then
+    echo "The server is up but database \"$2\" does not exist. $5"
+  else
+    echo "Cannot reach that server at all; check it is running and the host/port/user in config."
+  fi
+  exit 1
+}
+require_db results "$RESULTDB" "$RESULTPSQL" \
+  "psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d postgres" \
+  "Create it with: createdb $RESULTDB && psql -f init/resultdb.sql -d $RESULTDB"
+if [ "`$RESULTPSQL -Atc "SELECT to_regclass('tests') IS NOT NULL AND to_regclass('testset') IS NOT NULL"`" != "t" ]; then
+  echo "ERROR: results database \"$RESULTDB\" has no tests/testset tables. Load the schema with: psql -f init/resultdb.sql -d $RESULTDB"
+  exit 1
 fi
+require_db test "$TESTDB" "$TESTPSQL" "$MAINTPSQL" \
+  "The wl/* workload scripts create theirs; otherwise: createdb $TESTDB && psql -d $TESTDB -c 'CREATE EXTENSION pg_buffercache' -c 'CREATE EXTENSION pg_stat_statements'"
 
 # See if this database has all the standard pgbench tables in it
 PGBENCH_TABLES=0
 TABLEPREFIX=""
-if [ "$TESTDB_READY" -eq 1 ] ; then
-  PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('pgbench_history','pgbench_tellers','pgbench_accounts','pgbench_branches')"`
-  if [ "$PGCOUNT" -eq 4 ] ; then
-    TABLEPREFIX="pgbench_"
-    PGBENCH_TABLES=1
-    echo Found standard pgbench tables with prefix=$TABLEPREFIX
-  else
-    PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('history','tellers','accounts','branches')"`
-    if [ "$PGCOUNT" -eq 4 ] ; then
-      echo Found standard pgbench tables with prefix=$TABLEPREFIX
-      PGBENCH_TABLES=1
-    else
-      echo Did not find standard pgbench tables
-    fi
-  fi
+PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('pgbench_history','pgbench_tellers','pgbench_accounts','pgbench_branches')"`
+if [ "$PGCOUNT" -eq 4 ] ; then
+  TABLEPREFIX="pgbench_"
+  PGBENCH_TABLES=1
+  echo Found standard pgbench tables with prefix=$TABLEPREFIX
 else
-  echo Skipping pgbench table probe — TESTDB not ready
+  PGCOUNT=`$TESTPSQL -A -t -c "SELECT count(*)  FROM pg_stat_user_tables WHERE relname IN ('history','tellers','accounts','branches')"`
+  if [ "$PGCOUNT" -eq 4 ] ; then
+    echo Found standard pgbench tables with prefix=$TABLEPREFIX
+    PGBENCH_TABLES=1
+  else
+    echo Did not find standard pgbench tables
+  fi
 fi
 
 # Determine database scale.  Allow overriding it in the config file.
@@ -342,14 +358,9 @@ fi
 # because current workflows for using this tool won't have set the category yet.
 # If that changes this will be necessary too.
 
-# Version of Server (postgres DB if TESTDB does not exist yet)
-if [ "$TESTDB_READY" -eq 1 ] ; then
-  SERVER_VERSION=`$TESTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
-  VERSION_TEXT=`$TESTPSQL -Atc "select version();"`
-else
-  SERVER_VERSION=`$MAINTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
-  VERSION_TEXT=`$MAINTPSQL -Atc "select version();"`
-fi
+# Version of Server
+SERVER_VERSION=`$TESTPSQL -A -t -F" " -c "select current_setting('server_version_num')::numeric;"`
+VERSION_TEXT=`$TESTPSQL -Atc "select version();"`
 
 # Platform uname that is running the test code.
 # This might not be the same as the server uname.  This is only used
@@ -407,11 +418,7 @@ if [ "$SKIPINIT" -ne "1" ]; then
 fi
 
 # Create the tests record
-if [ "$TESTDB_READY" -eq 1 ] ; then
-  DBSIZE=`$TESTPSQL -A -t -c "select pg_database_size(current_database())"`
-else
-  DBSIZE=0
-fi
+DBSIZE=`$TESTPSQL -A -t -c "select pg_database_size(current_database())"`
 # Failed probes leave empty strings; bigint columns reject ''.
 if [ -z "$DBSIZE" ] ; then
   DBSIZE=0
@@ -445,24 +452,19 @@ if [ "$SERVER_VERSION" -ge "170000" ]; then
 fi
 ( cd results/$SERVERNAME/$TEST && snap_shared_stats start )
 
-# Grab starting values for statistics (skip when workload still creating TESTDB)
-if [ "$TESTDB_READY" -eq 1 ] ; then
-  get_bgwriter
+# Grab starting values for statistics
+get_bgwriter
 
-  if [ "$SERVER_VERSION" -ge "100000" ]; then
-    START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_wal_lsn()"`
-  else
-    START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
-  fi
-
-  $RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync,buffers_extend) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync',$buffers_extend)"
-
-  $TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
-  $TESTPSQL -c 'SELECT pg_stat_statements_reset()' >> /dev/null 2>&1
+if [ "$SERVER_VERSION" -ge "100000" ]; then
+  START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_wal_lsn()"`
 else
-  START_WAL=""
-  echo "Skipping start-of-test DB stats — TESTDB not ready yet"
+  START_WAL=`$TESTPSQL -A -t -F" " -c "select pg_current_xlog_location()"`
 fi
+
+$RESULTPSQL -c "insert into test_bgwriter(server,test,checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,buffers_backend_fsync,buffers_extend) values('$SERVERNAME','$TEST','$checkpoints_timed','$checkpoints_req','$buffers_checkpoint','$buffers_clean','$maxwritten_clean','$buffers_backend','$buffers_alloc','$buffers_backend_fsync',$buffers_extend)"
+
+$TESTPSQL -c 'SELECT pg_stat_reset()' >> /dev/null 2>&1
+$TESTPSQL -c 'SELECT pg_stat_statements_reset()' >> /dev/null 2>&1
 
 # Tack on multiplier to rate option set
 if [[ "$MULTI" -ge "0" ]] ; then
@@ -546,7 +548,7 @@ fi
 ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/$METRICQUERY > results/$SERVERNAME/$TEST/psql.log &
 PSQLMET=$!
 PSQLBUF=""
-if [ "$SERVER_VERSION" -ge "160000" ] && [ "$TESTDB_READY" -eq 1 ] && \
+if [ "$SERVER_VERSION" -ge "160000" ] && \
    [ "`$TESTPSQL -Atc "SELECT count(*) FROM pg_extension WHERE extname='pg_buffercache'" 2>/dev/null`" = "1" ]; then
   ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-buffercache.sql > results/$SERVERNAME/$TEST/psql-buffercache.log &
   PSQLBUF=$!

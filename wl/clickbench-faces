@@ -12,7 +12,7 @@
 # unless SKIP_NEWSET=1 (append to the current set).
 #
 # Usage:
-#   wl/clickbench            # install/fetch (once)
+#   wl/clickbench            # install/fetch/initdb (once)
 #   SCRIPT=clickbench-load ./runset
 #   wl/clickbench-faces      # default: Hot 4 Q19/33/34/35
 #   QUERIES="6 13 14 15 19 33 34 35" wl/clickbench-faces  # Hot 8

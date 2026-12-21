@@ -12,6 +12,9 @@ fi
 
 cp params params.orig
 
+# Fresh database before benchwarmer starts; the load cell only reloads hits.
+"${BENCHBIN}" initdb
+
 echo 'SCRIPT="clickbench-load"' >> params
 ./runset
 

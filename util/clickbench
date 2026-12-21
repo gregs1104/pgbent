@@ -8,8 +8,10 @@
 # Layout (V2): ~/sources/clickbench/  — symlink-friendly next to ~/sources/osm
 #
 # Phases (NEWINIT-style split for metrics graphs + parallel studies):
-#   load   — drop/create DB, COPY, VACUUM ANALYZE → Load time / Data size
-#            (stresses max_parallel_maintenance_workers)
+#   initdb — drop/create DB + extensions (before benchwarmer, never inside it)
+#   load   — COPY, VACUUM ANALYZE → Load time / Data size
+#            (stresses max_parallel_maintenance_workers). Standalone CLI
+#            load runs initdb first; the benchwarmer phase loads tables only.
 #   query  — 43× timed queries on existing hits → [t1,t2,t3], lines
 #            (stresses max_parallel_workers_per_gather)
 #   run    — load then query (one-shot; prefer split cells for studies)
@@ -23,7 +25,7 @@
 # (flat install or a ClickBench checkout). Do not commit those files.
 #
 # Usage:
-#   util/clickbench install|fetch|scripts|load|query|run
+#   util/clickbench install|fetch|scripts|initdb|load|query|run
 #   util/clickbench query 33          # one query to stdout (manual)
 #
 # Env overrides:
@@ -51,13 +53,14 @@ HITS_URL="https://datasets.clickhouse.com/hits_compatible/hits.tsv.gz"
 
 usage() {
   cat <<EOF
-Usage: $0 {install|fetch|scripts|load|query [N]|run}
+Usage: $0 {install|fetch|scripts|initdb|load|query [N]|run}
 
   install   Fetch postgresql/create.sql and queries.sql into CLICKBENCH_DIR
             (or use an existing checkout), then run scripts
   fetch     Download and decompress hits.tsv into CLICKBENCH_DIR
   scripts   Write gitignored tests/cb-N.sql from CLICKBENCH_DIR queries
-  load      Drop/create TESTDB, COPY hits, VACUUM ANALYZE (own tests row)
+  initdb    Drop/create TESTDB with locale pin + pg_buffercache/pg_stat_statements
+  load      initdb, then COPY hits, VACUUM ANALYZE (benchwarmer phase skips initdb)
   query     Run all 43 queries × tries on existing hits
   query N   Run ClickBench query N only (1-based)
   run       load then query (one-shot; studies should split)
@@ -306,26 +309,17 @@ psql_time_seconds() {
   awk -v ms="$time_ms" 'BEGIN { printf "%.3f\n", ms / 1000 }'
 }
 
-cmd_load() {
+# Drop/create TESTDB with the locale pin and collector extensions. Runs
+# before benchwarmer (wl/clickbench, wl/clickbench-pair), never as BENCHBIN:
+# benchwarmer's collectors connect to TESTDB at test start and do not
+# reconnect. Each fresh DB also re-exercises CREATE EXTENSION, a useful
+# package smoke when moving rc → final or across majors.
+cmd_initdb() {
   need_cmd psql
   load_pg_config
-  require_sources 0
-
-  local create="$CLICKBENCH_DIR/create.sql"
-  local hits="$CLICKBENCH_DIR/hits.tsv"
-  if [ ! -f "$create" ] && [ -f "$CLICKBENCH_DIR/postgresql/create.sql" ]; then
-    create="$CLICKBENCH_DIR/postgresql/create.sql"
-  fi
-
-  echo "ClickBench load: db=${TESTDB} host=${TESTHOST} dir=${CLICKBENCH_DIR}" >&2
-  echo "commit $(cat "$CLICKBENCH_DIR/COMMIT" 2>/dev/null || echo unknown)" >&2
   if [ -n "${CLICKBENCH_LOCALE_PROVIDER:-}${CLICKBENCH_LOCALE:-}${CLICKBENCH_LC_COLLATE:-}" ]; then
     echo "locale pin: provider=${CLICKBENCH_LOCALE_PROVIDER:--} locale=${CLICKBENCH_LOCALE:--} encoding=${CLICKBENCH_ENCODING:-UTF8}" >&2
   fi
-
-  # Full drop/create is intentional: kicks metric collectors off TESTDB (they
-  # must reconnect cleanly) and re-exercises CREATE EXTENSION on each run —
-  # useful package smoke when moving rc → final or across majors.
   local createdb_args dropdb_args locale_flag
   createdb_args=(-U "$TESTUSER")
   dropdb_args=(-U "$TESTUSER" "$TESTDB")
@@ -347,6 +341,28 @@ cmd_load() {
   createdb "${createdb_args[@]}"
   "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_stat_statements"
   "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_buffercache"
+  echo "initdb ok (${TESTDB})" >&2
+}
+
+# Table-level load into an existing TESTDB (the benchwarmer clickbench-load
+# phase): recreate hits, COPY, VACUUM ANALYZE.
+cmd_load_tables() {
+  need_cmd psql
+  load_pg_config
+  require_sources 0
+
+  local create="$CLICKBENCH_DIR/create.sql"
+  if [ ! -f "$create" ] && [ -f "$CLICKBENCH_DIR/postgresql/create.sql" ]; then
+    create="$CLICKBENCH_DIR/postgresql/create.sql"
+  fi
+
+  echo "ClickBench load: db=${TESTDB} host=${TESTHOST} dir=${CLICKBENCH_DIR}" >&2
+  echo "commit $(cat "$CLICKBENCH_DIR/COMMIT" 2>/dev/null || echo unknown)" >&2
+  if ! "${TESTPSQL[@]}" -Atqc "SELECT 1" >/dev/null 2>&1; then
+    echo "error: database ${TESTDB} does not exist — run util/clickbench initdb (wl/clickbench does) first" >&2
+    exit 1
+  fi
+  "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -qc "DROP TABLE IF EXISTS hits"
   "${TESTPSQL[@]}" -v ON_ERROR_STOP=1 -f "$create"
 
   local load_start load_end load_s
@@ -459,18 +475,25 @@ cmd_query() {
   echo "query ok (${qn} queries × ${CLICKBENCH_TRIES} tries)" >&2
 }
 
+# Standalone CLI load: fresh database, then tables.
+cmd_load() {
+  cmd_initdb
+  cmd_load_tables
+}
+
 cmd_run() {
   cmd_load
   cmd_query
   echo "run ok (load + query)" >&2
 }
 
-# When benchwarmer passes -f …, pick phase from SCRIPT in params.
+# When benchwarmer passes -f …, pick phase from SCRIPT in params. TESTDB
+# already exists here; never drop it out from under the collectors.
 benchwarmer_phase() {
   load_pg_config
   case "${SCRIPT:-}" in
-    clickbench-load*) cmd_load ;;
-    clickbench-all*|clickbench-run*) cmd_run ;;
+    clickbench-load*) cmd_load_tables ;;
+    clickbench-all*|clickbench-run*) cmd_load_tables; cmd_query ;;
     cb-[0-9]|cb-[0-9][0-9]|cb-[0-9][0-9][0-9])
       # Per-query hot cell: one warmup by default, then timed tries.
       CLICKBENCH_WARMUPS="${CLICKBENCH_WARMUPS:-1}"
@@ -478,8 +501,9 @@ benchwarmer_phase() {
       ;;
     clickbench*) cmd_query ;;
     *)
-      # No SCRIPT yet (manual CLI with stray args) — full run.
-      cmd_run
+      # No SCRIPT yet (stray args) — load tables + query into existing TESTDB.
+      cmd_load_tables
+      cmd_query
       ;;
   esac
 }
@@ -490,6 +514,7 @@ main() {
     install) cmd_install ;;
     fetch) cmd_fetch ;;
     scripts) cmd_scripts ;;
+    initdb) cmd_initdb ;;
     load) cmd_load ;;
     query)
       shift
