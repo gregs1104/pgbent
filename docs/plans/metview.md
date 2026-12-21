@@ -35,6 +35,7 @@ Replace gnuplot per-run metric graphs (`plots/dirty.plot`, etc.) and eventually 
 - [ ] **SQL** — parameterized queries instead of string formatting
 - [ ] **Aggregation** — choose `dbagg` from test duration, not fixed `'second'`
 - [ ] **Latency outliers** — per-point markers like gnuplot cross symbols (`plots/latency.plot`); aggregated min/max/avg is not the same visual
+- [ ] **Cumulative counter decoding** — per-second deltas from the raw cumulative Postgres counters in [internals-collection.md](internals-collection.md) (checkpoint / relation / WAL writes, fsyncs), and fill / drain curves from the 10 s `buffers_dirty` / `usagecount_avg` samples; plot beside `iostat` writes and `meminfo` `Dirty` for the three-queue view
 
 ### Priority filter / drill-down
 
