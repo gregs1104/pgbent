@@ -469,3 +469,38 @@ ALTER TABLE test_bgwriter ADD COLUMN IF NOT EXISTS buffers_extend bigint;
 -- reports/write_internals.sql + submission.sql there, never on a farm node.
 ALTER TABLE tests ADD COLUMN IF NOT EXISTS db_disks text;
 
+
+-- 2026-12-21 End-of-test pg_stat_io / pg_stat_wal (docs/plans/internals-collection.md).
+-- benchwarmer resets both shared stats before each test and copies them here
+-- at the end. New per-second pg_* metrics need the metrics_info reload.
+CREATE TABLE IF NOT EXISTS test_stat_io(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp,
+  stats_reset timestamp,
+  backend_type text,
+  object text,
+  context text,
+  reads bigint, read_bytes numeric, read_time double precision,
+  writes bigint, write_bytes numeric, write_time double precision,
+  writebacks bigint, writeback_time double precision,
+  extends bigint, extend_bytes numeric, extend_time double precision,
+  hits bigint, evictions bigint, reuses bigint,
+  fsyncs bigint, fsync_time double precision
+);
+CREATE TABLE IF NOT EXISTS test_stat_wal(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp,
+  stats_reset timestamp,
+  wal_records bigint,
+  wal_fpi bigint,
+  wal_bytes numeric,
+  wal_buffers_full bigint,
+  wal_write bigint,
+  wal_sync bigint,
+  wal_write_time double precision,
+  wal_sync_time double precision
+);
+TRUNCATE table metrics_info;
+\copy metrics_info from 'init/metrics_map.csv' WITH (FORMAT CSV, header);

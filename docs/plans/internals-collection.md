@@ -58,9 +58,9 @@ Per-second SQL can't reference a view or function that doesn't exist in that ver
 | `util/metric-query-17.sql` | 17 |
 | `util/metric-query.sql` | 18+ (newest stays the default name) |
 
-All tiers move from `\watch 5` to `\watch 1`. The buffercache rows run every 10 s by gating a scalar subquery in a `CASE` on `extract(epoch FROM clock_timestamp())::int % 10 = 0` (the InitPlan only runs when taken).
+All tiers move from `\watch 5` to `\watch 1`. The buffercache rows are a separate collector, `util/metric-buffercache.sql` (`\watch 10`, into `psql-buffercache.log`), started only on 16+ when `pg_buffercache` is installed in the test database. A query error ends `\watch`, so folding it into the main loop with a `CASE` gate would lose every per-second metric on a database without the extension.
 
-Counters are emitted as raw cumulative values (simple SQL, same shape in every tier). Turning them into per-second rates — and the buffercache samples into fill / drain curves — is post-test delta analysis, which belongs in the viewer: the natural next step for `metview.py` and the `reports/*.py` plots, see [metview.md](metview.md).
+Counters are emitted as raw cumulative values (simple SQL, same shape in every tier). `benchwarmer` runs `pg_stat_reset_shared('wal')` and (16+) `('io')` before each test, so they start near zero and the end-of-test `test_stat_io` / `test_stat_wal` rows are the test's own totals. Counter rows have `style = 'counter'` in `metrics_info`. On 18+, `pg_wal_written_bytes` (pg_stat_io WAL `write_bytes`) over `pg_wal_bytes` measures WAL page rewrites directly. Turning them into per-second rates — and the buffercache samples into fill / drain curves — is post-test delta analysis, which belongs in the viewer: the natural next step for `metview.py` and the `reports/*.py` plots, see [metview.md](metview.md).
 
 New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric names get `metrics_info` rows.
 
@@ -73,3 +73,5 @@ New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric n
 5. Progress views for CBC phases.
 
 Twilight rerun target: 1–3 at minimum, on 18 and 19.
+
+Status (2026-12-21): 1–4 implemented; court (16, 18) is the scaffolding host, then twilight full-system test, then siren acceptance. The 15 and 17 tiers are untested until a farm host runs those versions.

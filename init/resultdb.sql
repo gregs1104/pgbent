@@ -110,6 +110,44 @@ CREATE TABLE test_statio(
   server text NOT NULL
 );
 
+-- End-of-test pg_stat_io (PG16+) and pg_stat_wal. benchwarmer resets both
+-- before the test, so each row is the test's own I/O. Byte columns are
+-- ops * op_bytes before PG18. pg_stat_io keeps only rows with activity.
+DROP TABLE IF EXISTS test_stat_io;
+CREATE TABLE test_stat_io(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp,
+  stats_reset timestamp,
+  backend_type text,
+  object text,
+  context text,
+  reads bigint, read_bytes numeric, read_time double precision,
+  writes bigint, write_bytes numeric, write_time double precision,
+  writebacks bigint, writeback_time double precision,
+  extends bigint, extend_bytes numeric, extend_time double precision,
+  hits bigint, evictions bigint, reuses bigint,
+  fsyncs bigint, fsync_time double precision
+);
+
+-- wal_write / wal_sync and their times left pg_stat_wal in PG18 (NULL there;
+-- the counts are in test_stat_io object='wal').
+DROP TABLE IF EXISTS test_stat_wal;
+CREATE TABLE test_stat_wal(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp,
+  stats_reset timestamp,
+  wal_records bigint,
+  wal_fpi bigint,
+  wal_bytes numeric,
+  wal_buffers_full bigint,
+  wal_write bigint,
+  wal_sync bigint,
+  wal_write_time double precision,
+  wal_sync_time double precision
+);
+
 DROP TABLE IF EXISTS buckets;
 CREATE TABLE buckets (
     bucket_left numeric,

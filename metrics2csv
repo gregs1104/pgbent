@@ -63,6 +63,9 @@ $RESULTPSQL -f ../../../export-latency-metric.sql
 
 $RESULTPSQL -c "TRUNCATE TABLE tmp_metric_import;"
 $RESULTPSQL -c "\copy tmp_metric_import FROM 'psql.log' WITH DELIMITER '|'"
+if [ -s "psql-buffercache.log" ] ; then
+  $RESULTPSQL -c "\copy tmp_metric_import FROM 'psql-buffercache.log' WITH DELIMITER '|'"
+fi
 $RESULTPSQL -c "\copy tmp_metric_import FROM 'latency_metric.csv' WITH CSV HEADER"
 $RESULTPSQL -c "\copy tmp_metric_import FROM 'vmstat.csv' WITH CSV HEADER"
 $RESULTPSQL -c "\copy tmp_metric_import FROM 'iostat.csv' WITH CSV HEADER"

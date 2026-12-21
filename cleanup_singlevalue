@@ -21,6 +21,8 @@ $RESULTPSQL -At -c "SELECT test FROM tests WHERE server='${SERVERNAME}' AND test
 $RESULTPSQL -c "DELETE FROM test_bgwriter WHERE server='${SERVERNAME}' AND test=$TEST"
 $RESULTPSQL -c "DELETE FROM test_stat_database WHERE server='${SERVERNAME}' AND test=$TEST"
 $RESULTPSQL -c "DELETE FROM test_statio WHERE server='${SERVERNAME}' AND test=$TEST"
+$RESULTPSQL -c "DELETE FROM test_stat_io WHERE server='${SERVERNAME}' AND test=$TEST"
+$RESULTPSQL -c "DELETE FROM test_stat_wal WHERE server='${SERVERNAME}' AND test=$TEST"
 $RESULTPSQL -c "DELETE FROM tests WHERE server='${SERVERNAME}' AND test=$TEST"
 $RESULTPSQL -c "DELETE FROM test_metrics_data WHERE server='${SERVERNAME}' AND test=$TEST"
 $RESULTPSQL -c "DELETE FROM test_settings WHERE server='${SERVERNAME}' AND test=$TEST"
