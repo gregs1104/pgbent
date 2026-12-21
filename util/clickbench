@@ -46,6 +46,8 @@ REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 
 # Pin so farm runs stay comparable; bump deliberately when re-basing SQL.
 CLICKBENCH_COMMIT="${CLICKBENCH_COMMIT:-90900787a97c25afc01559ccdc3487d2c81791c5}"
+# Caller's env, before the default below; load_pg_config lets it beat params.
+CLICKBENCH_DIR_ENV="${CLICKBENCH_DIR-}"
 CLICKBENCH_DIR="${CLICKBENCH_DIR:-$HOME/sources/clickbench}"
 CLICKBENCH_TRIES="${CLICKBENCH_TRIES:-3}"
 UPSTREAM_RAW="https://raw.githubusercontent.com/ClickHouse/ClickBench/${CLICKBENCH_COMMIT}"
@@ -145,7 +147,7 @@ load_pg_config() {
   local env_user="${TESTUSER-}"
   local env_db="${TESTDB-}"
   local env_sockets="${SOCKETS-}"
-  local env_cbdir="${CLICKBENCH_DIR-}"
+  local env_cbdir="${CLICKBENCH_DIR_ENV}"
   local env_locale_provider="${CLICKBENCH_LOCALE_PROVIDER-}"
   local env_locale="${CLICKBENCH_LOCALE-}"
   local env_icu_locale="${CLICKBENCH_ICU_LOCALE-}"
