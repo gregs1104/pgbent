@@ -412,13 +412,17 @@ if ! [[ "$TEST" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-# Cluster-wide I/O and WAL counters start each test at zero, so the
-# per-second pg_* metrics and the end-of-test test_stat_io / test_stat_wal
-# rows are this test's own activity. Runs before get_bgwriter, whose PG17+
-# backend writes read pg_stat_io.
+# Cluster-wide I/O, WAL, and checkpoint counters start each test at zero, so
+# the per-second pg_* metrics and the end-of-test test_stat_io / test_stat_wal
+# rows are this test's own activity. Runs before get_bgwriter, which takes
+# its start values after the reset.
 $MAINTPSQL -c "SELECT pg_stat_reset_shared('wal')" >> /dev/null 2>&1
+$MAINTPSQL -c "SELECT pg_stat_reset_shared('bgwriter')" >> /dev/null 2>&1
 if [ "$SERVER_VERSION" -ge "160000" ]; then
   $MAINTPSQL -c "SELECT pg_stat_reset_shared('io')" >> /dev/null 2>&1
+fi
+if [ "$SERVER_VERSION" -ge "170000" ]; then
+  $MAINTPSQL -c "SELECT pg_stat_reset_shared('checkpointer')" >> /dev/null 2>&1
 fi
 
 # Grab starting values for statistics (skip when workload still creating TESTDB)
