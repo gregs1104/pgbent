@@ -134,6 +134,24 @@ function get_bgwriter {
   fi
 }
 
+# Cluster-wide pg_stat_io (16+) and pg_stat_wal into stat_io_$1.csv /
+# stat_wal_$1.csv in the current directory; util/stat-delta.sql stores
+# end minus start. Byte columns are ops * op_bytes before PG18.
+function snap_shared_stats {
+  if [ "$SERVER_VERSION" -ge "180000" ]; then
+    READB=read_bytes ; WRITEB=write_bytes ; EXTENDB=extend_bytes
+    WALIO="NULL, NULL, NULL, NULL"
+  else
+    READB="reads * op_bytes" ; WRITEB="writes * op_bytes" ; EXTENDB="extends * op_bytes"
+    WALIO="wal_write, wal_sync, wal_write_time, wal_sync_time"
+  fi
+  rm -f stat_io_$1.csv stat_wal_$1.csv
+  if [ "$SERVER_VERSION" -ge "160000" ]; then
+    $MAINTPSQL -c "\copy (SELECT '$SERVERNAME', '$TEST', current_timestamp, stats_reset, backend_type, object, context, reads, $READB, read_time, writes, $WRITEB, write_time, writebacks, writeback_time, extends, $EXTENDB, extend_time, hits, evictions, reuses, fsyncs, fsync_time FROM pg_stat_io) TO 'stat_io_$1.csv' WITH CSV HEADER" > /dev/null
+  fi
+  $MAINTPSQL -c "\copy (SELECT '$SERVERNAME', '$TEST', current_timestamp, stats_reset, wal_records, wal_fpi, wal_bytes, wal_buffers_full, $WALIO FROM pg_stat_wal) TO 'stat_wal_$1.csv' WITH CSV HEADER" > /dev/null
+}
+
 # Physical disks holding the database: data directory, pg_wal, tablespaces.
 # Linux resolves each filesystem through partitions / md / LVM to the
 # whole disks iostat reports, so OSM source, temp, and root/log disks on
@@ -412,10 +430,11 @@ if ! [[ "$TEST" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-# Cluster-wide I/O, WAL, and checkpoint counters start each test at zero, so
-# the per-second pg_* metrics and the end-of-test test_stat_io / test_stat_wal
-# rows are this test's own activity. Runs before get_bgwriter, which takes
-# its start values after the reset.
+# Zero the cluster-wide I/O, WAL, and checkpoint counters so per-second pg_*
+# metrics start near zero. The resets need superuser or a grant that hosted
+# servers may refuse, so every end-of-test table is still stored as end minus
+# start snapshot and stays right without them.
+mkdir -p results/$SERVERNAME/$TEST
 $MAINTPSQL -c "SELECT pg_stat_reset_shared('wal')" >> /dev/null 2>&1
 $MAINTPSQL -c "SELECT pg_stat_reset_shared('bgwriter')" >> /dev/null 2>&1
 if [ "$SERVER_VERSION" -ge "160000" ]; then
@@ -424,6 +443,7 @@ fi
 if [ "$SERVER_VERSION" -ge "170000" ]; then
   $MAINTPSQL -c "SELECT pg_stat_reset_shared('checkpointer')" >> /dev/null 2>&1
 fi
+( cd results/$SERVERNAME/$TEST && snap_shared_stats start )
 
 # Grab starting values for statistics (skip when workload still creating TESTDB)
 if [ "$TESTDB_READY" -eq 1 ] ; then
@@ -641,19 +661,8 @@ $RESULTPSQL -c "update tests set dbsize=${DBSIZE},server_mem_gb=${MEMGB},server_
 
 # Stats and buffer cache data are spoiled very fast by post processing, grab them as early as feasible
 
-if [ "$SERVER_VERSION" -ge "180000" ]; then
-  READB=read_bytes ; WRITEB=write_bytes ; EXTENDB=extend_bytes
-  WALIO="NULL, NULL, NULL, NULL"
-else
-  READB="reads * op_bytes" ; WRITEB="writes * op_bytes" ; EXTENDB="extends * op_bytes"
-  WALIO="wal_write, wal_sync, wal_write_time, wal_sync_time"
-fi
-if [ "$SERVER_VERSION" -ge "160000" ]; then
-  $MAINTPSQL -c "\copy (SELECT '$SERVERNAME', '$TEST', current_timestamp, stats_reset, backend_type, object, context, reads, $READB, read_time, writes, $WRITEB, write_time, writebacks, writeback_time, extends, $EXTENDB, extend_time, hits, evictions, reuses, fsyncs, fsync_time FROM pg_stat_io WHERE coalesce(reads,0) + coalesce(writes,0) + coalesce(extends,0) + coalesce(hits,0) + coalesce(evictions,0) + coalesce(reuses,0) + coalesce(fsyncs,0) + coalesce(writebacks,0) > 0) TO 'stat_io.csv' WITH CSV HEADER"
-  $RESULTPSQL -c "\copy test_stat_io (server, test, collected, stats_reset, backend_type, object, context, reads, read_bytes, read_time, writes, write_bytes, write_time, writebacks, writeback_time, extends, extend_bytes, extend_time, hits, evictions, reuses, fsyncs, fsync_time) FROM 'stat_io.csv' WITH CSV HEADER"
-fi
-$MAINTPSQL -c "\copy (SELECT '$SERVERNAME', '$TEST', current_timestamp, stats_reset, wal_records, wal_fpi, wal_bytes, wal_buffers_full, $WALIO FROM pg_stat_wal) TO 'stat_wal.csv' WITH CSV HEADER"
-$RESULTPSQL -c "\copy test_stat_wal (server, test, collected, stats_reset, wal_records, wal_fpi, wal_bytes, wal_buffers_full, wal_write, wal_sync, wal_write_time, wal_sync_time) FROM 'stat_wal.csv' WITH CSV HEADER"
+snap_shared_stats end
+$RESULTPSQL -q -f $BASEDIR/util/stat-delta.sql
 
 $TESTPSQL   -c "\copy (SELECT '$TEST', current_timestamp, stats_reset, numbackends, xact_commit, xact_rollback, blks_read, blks_hit, tup_returned, tup_fetched, tup_inserted, tup_updated, tup_deleted, conflicts, temp_files, temp_bytes, deadlocks, blk_read_time, blk_write_time, '$SERVERNAME' FROM pg_stat_database WHERE datname=current_database()) TO 'dbstat.csv' WITH DELIMITER ',' CSV HEADER"
 $RESULTPSQL -c "\copy test_stat_database FROM 'dbstat.csv' WITH DELIMITER ',' CSV HEADER"

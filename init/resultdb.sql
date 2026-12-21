@@ -110,9 +110,9 @@ CREATE TABLE test_statio(
   server text NOT NULL
 );
 
--- End-of-test pg_stat_io (PG16+) and pg_stat_wal. benchwarmer resets both
--- before the test, so each row is the test's own I/O. Byte columns are
--- ops * op_bytes before PG18. pg_stat_io keeps only rows with activity.
+-- pg_stat_io (PG16+) and pg_stat_wal over the test: end minus start
+-- snapshot (util/stat-delta.sql). Byte columns are ops * op_bytes before
+-- PG18. pg_stat_io keeps only rows with activity.
 DROP TABLE IF EXISTS test_stat_io;
 CREATE TABLE test_stat_io(
   server text NOT NULL,

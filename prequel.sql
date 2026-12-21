@@ -471,8 +471,8 @@ ALTER TABLE tests ADD COLUMN IF NOT EXISTS db_disks text;
 
 
 -- 2026-12-21 End-of-test pg_stat_io / pg_stat_wal (docs/plans/internals-collection.md).
--- benchwarmer resets both shared stats before each test and copies them here
--- at the end. New per-second pg_* metrics need the metrics_info reload.
+-- benchwarmer stores end minus start snapshots here (util/stat-delta.sql).
+-- New per-second pg_* metrics need the metrics_info reload.
 CREATE TABLE IF NOT EXISTS test_stat_io(
   server text NOT NULL,
   test int NOT NULL,
