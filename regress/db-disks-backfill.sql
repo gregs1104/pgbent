@@ -16,6 +16,9 @@
 -- Set 40 lost disk7 to the old iostat -n truncation; listing it is harmless.
 UPDATE tests SET db_disks = 'disk5 disk7'
 WHERE server = 'abbey' AND set IN (40, 41);
+-- Same sets: server_disk names the stripe, not the internal drive.
+UPDATE tests SET server_disk = 'SK41x2 TB5 RAID0'
+WHERE server = 'abbey' AND set IN (40, 41);
 -- Siren CTAStorm: one-off test with pg_wal moved onto the OSM disk (SK41 data,
 -- FireCuda 4TB WAL, ~2.57 TB each); it did not speed anything up. WAL counts
 -- as database I/O, same as get_db_disks (data dir + pg_wal + tablespaces).
