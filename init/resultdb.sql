@@ -271,7 +271,9 @@ CREATE TABLE test_statements (
     blk_write_time double precision,
     wal_records bigint,
     wal_fpi bigint,
-    wal_bytes numeric
+    wal_bytes numeric,
+    temp_blk_read_time double precision,
+    temp_blk_write_time double precision
 );
 
 DROP TABLE IF EXISTS test_buffercache;

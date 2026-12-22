@@ -530,5 +530,7 @@ CREATE TABLE IF NOT EXISTS tmp_statements_import(
   wal_records bigint, wal_fpi bigint, wal_bytes numeric,
   parallel_workers_launched bigint
 );
+ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_read_time double precision;
+ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_write_time double precision;
 TRUNCATE table metrics_info;
 \copy metrics_info from 'init/metrics_map.csv' WITH (FORMAT CSV, header);
