@@ -1434,7 +1434,7 @@ each node, from the checkout root:
    | siren | `regress/siren-disk-backfill.sql` | `--server siren` |
    | twilight | `regress/twilight-disk-backfill.sql` | `--server twilight` |
    | abbey, court, super, decade | — (step 4 covers abbey 40/41) | — |
-   | rising (offline) | analysis DB after re-import: `rising-cpu-backfill.sql`, `rising-disk-backfill.sql` | `--server rising` |
+   | rising (offline) | analysis DB after re-import: `rising-cpu-backfill.sql`, `rising-mem-backfill.sql`, `rising-disk-backfill.sql` | `--server rising` |
    | friday (retired) | analysis DB after re-import: `friday-disk-backfill.sql` | — (no mount tables) |
 
    ```bash

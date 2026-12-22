@@ -7,7 +7,7 @@
 -- the R7 7700X box. client_info / server_cpu did not exist on the original
 -- archive — fill them in the modern shape (client_info = rising chassis,
 -- server_cpu = remote R7 7700X). The 7700X token does not carry into later
--- sets. Also normalizes server.server_cpu and mirrors into submission.
+-- sets. Also normalizes server.server_cpu. Only test tables are touched.
 
 BEGIN;
 
@@ -73,15 +73,6 @@ UPDATE server
 SET server_cpu = 'R9 5950X'
 WHERE server = 'rising';
 
-UPDATE submission s
-SET
-  cpu = t.server_cpu,
-  client = t.client_info
-FROM tests t
-WHERE s.server = 'rising'
-  AND t.server = s.server
-  AND t.test = s.test;
-
 COMMIT;
 
 -- Sanity
@@ -91,9 +82,3 @@ FROM tests
 WHERE server = 'rising'
 GROUP BY 1
 ORDER BY 2 DESC;
-
-SELECT cpu, client, count(*) AS rows
-FROM submission
-WHERE server = 'rising'
-GROUP BY 1, 2
-ORDER BY 3 DESC;
