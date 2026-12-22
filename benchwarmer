@@ -586,6 +586,12 @@ if [ "$SERVER_VERSION" -ge "160000" ] && \
   ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-buffercache.sql > results/$SERVERNAME/$TEST/psql-buffercache.log &
   PSQLBUF=$!
 fi
+PSQLSTMT=""
+if [ "$SERVER_VERSION" -ge "180000" ] && \
+   [ "`$TESTPSQL -Atc "SELECT count(*) FROM pg_extension WHERE extname='pg_stat_statements'" 2>/dev/null`" = "1" ]; then
+  ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-statements.sql > results/$SERVERNAME/$TEST/psql-statements.log &
+  PSQLSTMT=$!
+fi
 
 # Run the main pgbench test
 cd results/$SERVERNAME/$TEST
@@ -625,6 +631,9 @@ fi
 ../../../kill_pg "${PSQLMET}"
 if [ -n "$PSQLBUF" ] ; then
   ../../../kill_pg "${PSQLBUF}"
+fi
+if [ -n "$PSQLSTMT" ] ; then
+  ../../../kill_pg "${PSQLSTMT}"
 fi
 if [ "$OSDATA" -eq "1" ]; then
   # The PIDs we have will be the process ID of the Python timed-os-stats

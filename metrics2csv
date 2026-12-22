@@ -82,6 +82,14 @@ fi
 $RESULTPSQL -c "DELETE FROM test_metrics_data WHERE test=${TESTNUM} AND server='${H}'"
 $RESULTPSQL -e -c "INSERT INTO test_metrics_data (collected,value,metric,test,server) SELECT collected,value,metric,${TESTNUM},'${H}'  FROM tmp_metric_import;"
 
+if [ -s "psql-statements.log" ] ; then
+  $RESULTPSQL -c "TRUNCATE TABLE tmp_statements_import;"
+  $RESULTPSQL -c "\copy tmp_statements_import FROM 'psql-statements.log' WITH DELIMITER '|'"
+  $RESULTPSQL -c "UPDATE tmp_statements_import SET collected=date_trunc('second',collected);"
+  $RESULTPSQL -c "DELETE FROM test_statements_data WHERE test=${TESTNUM} AND server='${H}'"
+  $RESULTPSQL -c "INSERT INTO test_statements_data SELECT '${H}',${TESTNUM},* FROM tmp_statements_import;"
+fi
+
 $RESULTPSQL -e -c "
 WITH S AS (
   SELECT test,server,date_trunc('second',ts) AS collected,

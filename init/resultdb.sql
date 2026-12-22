@@ -148,6 +148,42 @@ CREATE TABLE test_stat_wal(
   wal_sync_time double precision
 );
 
+-- pg_stat_statements during the test (PG18+, util/metric-statements.sql):
+-- every 10 s, the queryids whose counters moved, summed over users and
+-- nesting, cumulative since the start-of-test reset. Query text is in
+-- test_statements.
+DROP TABLE IF EXISTS test_statements_data;
+CREATE TABLE test_statements_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  queryid bigint NOT NULL,
+  calls bigint, total_exec_time double precision, rows bigint,
+  shared_blks_hit bigint, shared_blks_read bigint,
+  shared_blks_dirtied bigint, shared_blks_written bigint,
+  local_blks_io bigint,
+  temp_blks_read bigint, temp_blks_written bigint,
+  blk_read_time double precision, blk_write_time double precision,
+  temp_blk_time double precision,
+  wal_records bigint, wal_fpi bigint, wal_bytes numeric,
+  parallel_workers_launched bigint
+);
+CREATE INDEX idx_test_statements_data_test ON test_statements_data(server, test);
+
+DROP TABLE IF EXISTS tmp_statements_import;
+CREATE TABLE tmp_statements_import(
+  collected timestamp, queryid bigint,
+  calls bigint, total_exec_time double precision, rows bigint,
+  shared_blks_hit bigint, shared_blks_read bigint,
+  shared_blks_dirtied bigint, shared_blks_written bigint,
+  local_blks_io bigint,
+  temp_blks_read bigint, temp_blks_written bigint,
+  blk_read_time double precision, blk_write_time double precision,
+  temp_blk_time double precision,
+  wal_records bigint, wal_fpi bigint, wal_bytes numeric,
+  parallel_workers_launched bigint
+);
+
 DROP TABLE IF EXISTS buckets;
 CREATE TABLE buckets (
     bucket_left numeric,

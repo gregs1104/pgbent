@@ -43,9 +43,15 @@ Wait events (`pg_stat_activity.wait_event_type` / `wait_event`) exist in every v
 | Per-second: checkpoint writes | `buffers_checkpoint` | `buffers_checkpoint` | `pg_stat_checkpointer.buffers_written` | same as 17 |
 | Per-second: relation writes / extends | `buffers_backend` only | `pg_stat_io` ops | `pg_stat_io` ops | `pg_stat_io` bytes |
 | Per-second: WAL bytes / fsyncs | `pg_stat_wal` | `pg_stat_wal` | `pg_stat_wal` | `pg_stat_wal` bytes + `pg_stat_io` WAL fsyncs |
+| Per-second: I/O by source (`pg_io_*`, `pg_temp_bytes`) | — | — | — | `pg_stat_io` bytes split by source: writes by checkpointer / bgwriter / backend normal / backend rings / temp tables / WAL (all contexts), extends, reads by context, WAL reads; plus `pg_stat_database.temp_bytes` |
 | Per-second: wait event counts | yes | yes | yes | yes |
+| Per-second: busy non-client processes by wait (`pg_bwait_<backend_type>:<event>`) — parallel / I/O workers, autovacuum, checkpointer, WAL writer | — | — | — | yes |
+| Per-second: `pg_stat_io` op counts and times (`pg_io_reads` / `_read_time_ms`, writes, writebacks, hits, evictions, reuses), WAL write / fsync time | — | — | — | yes |
+| Per-second: checkpoint starts / finishes, write / sync time | — | — | — | `pg_stat_checkpointer` |
+| Per-second: progress views (`pg_progress_<command>:<phase>` plus blocks / tuples done and total) for CREATE INDEX, CLUSTER, VACUUM, ANALYZE, COPY | — | — | — | yes |
 | Every 10 s: `buffers_dirty`, `usagecount_avg` | — | `pg_buffercache_summary()` | same | same |
-| Progress views (CBC stages) | yes | yes | yes | yes |
+| Every 10 s: buffers / dirty at each usage count (`pg_buffers_uc<N>`, `pg_buffers_dirty_uc<N>`) | — | `pg_buffercache_usage_counts()` | same | same |
+| Every 10 s: changed `pg_stat_statements` rows per queryid (`test_statements_data`) | — | — | — | `util/metric-statements.sql` |
 
 ## Files
 
@@ -60,9 +66,11 @@ Per-second SQL can't reference a view or function that doesn't exist in that ver
 
 All tiers move from `\watch 5` to `\watch 1`. The buffercache rows are a separate collector, `util/metric-buffercache.sql` (`\watch 10`, into `psql-buffercache.log`), started only on 16+ when `pg_buffercache` is installed in the test database. A query error ends `\watch`, so folding it into the main loop with a `CASE` gate would lose every per-second metric on a database without the extension.
 
-Counters are emitted as raw cumulative values (simple SQL, same shape in every tier). `benchwarmer` runs `pg_stat_reset_shared` for `wal`, `bgwriter`, `io` (16+), and `checkpointer` (17+) before each test so they start near zero. Hosted servers may refuse the resets (superuser or a grant), so nothing depends on them: `test_bgwriter`, `test_stat_io`, and `test_stat_wal` are all end minus start snapshot (`util/stat-delta.sql` for the latter two), and viewers difference the per-second counters. Counter rows have `style = 'counter'` in `metrics_info`. On 18+, `pg_wal_written_bytes` (pg_stat_io WAL `write_bytes`) over `pg_wal_bytes` measures WAL page rewrites directly. Turning them into per-second rates — and the buffercache samples into fill / drain curves — is post-test delta analysis, which belongs in the viewer: the natural next step for `metview.py` and the `reports/*.py` plots, see [metview.md](metview.md).
+Counters are emitted as raw cumulative values (simple SQL, same shape in every tier). `benchwarmer` runs `pg_stat_reset_shared` for `wal`, `bgwriter`, `io` (16+), and `checkpointer` (17+) before each test so they start near zero. Hosted servers may refuse the resets (superuser or a grant), so nothing depends on them: `test_bgwriter`, `test_stat_io`, and `test_stat_wal` are all end minus start snapshot (`util/stat-delta.sql` for the latter two), and viewers difference the per-second counters. Counter rows have `style = 'counter'` in `metrics_info`. On 18+, `pg_wal_written_bytes` (pg_stat_io WAL `write_bytes`) over `pg_wal_bytes` measures WAL page rewrites directly. The 18+ `pg_io_*` rows group writes and reads by source, the way `reports/io-accounting.sql` adds them: WAL is all contexts (`pg_io_write_wal`, includes segment init writes, as `reports/io-accounting.sql` counts it), extends are reported beside the stack and not added. Turning them into per-second rates — and the buffercache samples into fill / drain curves — is post-test delta analysis, which belongs in the viewer: the natural next step for `metview.py` and the `reports/*.py` plots, see [metview.md](metview.md).
 
 New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric names get `metrics_info` rows.
+
+The PG18 additions (busy-process waits, op times, checkpoint starts, progress views, usage counts, `test_statements_data`) record I/O by source, who is waiting, Queue 1, and statement activity second by second in `test_metrics_data` and `test_statements_data`, so a finished test can be examined the way a live server would be. `util/metric-statements.sql` keeps the previous sample in a session temp table and emits only the queryids whose `calls` or `total_exec_time` moved; `benchwarmer` starts it on 18+ when `pg_stat_statements` is installed, and `metrics2csv` imports `psql-statements.log`. Collector queries carry a `/* pgbent-collector */` marker so their own `pg_stat_statements` entries are skipped. WAL timings need `track_wal_io_timing = on` (farm `conf/*/conf.d/logging.conf`).
 
 ## Order
 
@@ -70,7 +78,7 @@ New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric n
 2. Per-second checkpoint writes, relation writes / extends, WAL bytes / fsyncs (settles "was a checkpoint running" on traces like rising 8160 / 8204).
 3. Per-second wait event counts.
 4. 10 s `buffers_dirty` / `usagecount_avg` (first-queue plots, cache warm-up curve).
-5. Progress views for CBC phases.
+5. Progress views for CBC phases (PG18 tier, 2026-12-22).
 
 Twilight rerun target: 1–3 at minimum, on 18 and 19.
 

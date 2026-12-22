@@ -502,5 +502,33 @@ CREATE TABLE IF NOT EXISTS test_stat_wal(
   wal_write_time double precision,
   wal_sync_time double precision
 );
+CREATE TABLE IF NOT EXISTS test_statements_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  queryid bigint NOT NULL,
+  calls bigint, total_exec_time double precision, rows bigint,
+  shared_blks_hit bigint, shared_blks_read bigint,
+  shared_blks_dirtied bigint, shared_blks_written bigint,
+  local_blks_io bigint,
+  temp_blks_read bigint, temp_blks_written bigint,
+  blk_read_time double precision, blk_write_time double precision,
+  temp_blk_time double precision,
+  wal_records bigint, wal_fpi bigint, wal_bytes numeric,
+  parallel_workers_launched bigint
+);
+CREATE INDEX IF NOT EXISTS idx_test_statements_data_test ON test_statements_data(server, test);
+CREATE TABLE IF NOT EXISTS tmp_statements_import(
+  collected timestamp, queryid bigint,
+  calls bigint, total_exec_time double precision, rows bigint,
+  shared_blks_hit bigint, shared_blks_read bigint,
+  shared_blks_dirtied bigint, shared_blks_written bigint,
+  local_blks_io bigint,
+  temp_blks_read bigint, temp_blks_written bigint,
+  blk_read_time double precision, blk_write_time double precision,
+  temp_blk_time double precision,
+  wal_records bigint, wal_fpi bigint, wal_bytes numeric,
+  parallel_workers_launched bigint
+);
 TRUNCATE table metrics_info;
 \copy metrics_info from 'init/metrics_map.csv' WITH (FORMAT CSV, header);
