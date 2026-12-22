@@ -16,10 +16,10 @@ Nothing here is collected until it is also plotted; the bottleneck is the graphi
 
 ## Current state
 
-- **End of test:** `test_bgwriter` (`get_bgwriter` in `benchwarmer`, already branched at 16 / 17 / 18), `test_stat_database`, `test_statio`, `test_statements`, `test_buffercache` (`pg_buffercache` snapshot; `avg_usage` reaches `submission`).
-- **During the run:** `util/metric-query.sql` via `timed-os-stats`, `\watch 5`: client counts by state, max query runtime, `pg_database_size`.
+- **End of test:** `test_bgwriter` (`get_bgwriter` in `benchwarmer`, backend writes from `pg_stat_io` on 16+), `test_stat_io` (16+, full `backend_type × object × context` delta via `util/stat-delta.sql`), `test_stat_wal` (delta), `test_stat_database`, `test_statio`, `test_statements`, `test_buffercache` (`pg_buffercache` snapshot; `avg_usage` reaches `submission`).
+- **During the run:** tiered `util/metric-query*.sql` via `timed-os-stats`, `\watch 1`: client counts by state, max query runtime, `pg_database_size`, checkpoint / bgwriter / backend writes, relation reads and extends, WAL counters, and active client wait events; plus `util/metric-buffercache.sql` at `\watch 10` (`pg_buffercache_summary()` on 16+).
 - **Server settings:** `conf/18`, `conf/19` set `track_io_timing` and `log_checkpoints`.
-- **Not collected:** `pg_stat_wal`, the full `pg_stat_io` breakdown, wait events, progress views, any per-second internal counter.
+- **Not yet collected:** progress views (`pg_stat_progress_*`), non-client-backend wait events (parallel / I/O workers).
 
 ## Version changes that matter
 
@@ -37,9 +37,9 @@ Wait events (`pg_stat_activity.wait_event_type` / `wait_event`) exist in every v
 
 | Collector | 15 | 16 | 17 | 18+ |
 |---|---|---|---|---|
-| End: `test_bgwriter` (exists) | `pg_stat_bgwriter` | `pg_stat_bgwriter` + extends | checkpointer + `pg_stat_io` op counts | checkpointer + `pg_stat_io` bytes |
-| End: full `pg_stat_io` rows (new table) | — | op counts | op counts | bytes + WAL rows |
-| End: `pg_stat_wal` (new table) | full | full | full | records / FPI / bytes / buffers_full only |
+| End: `test_bgwriter` (exists) | `pg_stat_bgwriter` | `pg_stat_bgwriter` ckpt/clean + `pg_stat_io` backend/extends | checkpointer + `pg_stat_io` op counts | checkpointer + `pg_stat_io` bytes |
+| End: full `pg_stat_io` rows (`test_stat_io`) | — | op counts × `op_bytes` | op counts × `op_bytes` | bytes + WAL rows |
+| End: `pg_stat_wal` (`test_stat_wal`) | full | full | full | records / FPI / bytes / buffers_full only |
 | Per-second: checkpoint writes | `buffers_checkpoint` | `buffers_checkpoint` | `pg_stat_checkpointer.buffers_written` | same as 17 |
 | Per-second: relation writes / extends | `buffers_backend` only | `pg_stat_io` ops | `pg_stat_io` ops | `pg_stat_io` bytes |
 | Per-second: WAL bytes / fsyncs | `pg_stat_wal` | `pg_stat_wal` | `pg_stat_wal` | `pg_stat_wal` bytes + `pg_stat_io` WAL fsyncs |
@@ -74,4 +74,31 @@ New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric n
 
 Twilight rerun target: 1–3 at minimum, on 18 and 19.
 
-Status (2026-12-21): 1–4 implemented; court (16, 18) is the scaffolding host, then twilight full-system test, then siren acceptance. The 15 and 17 tiers are untested until a farm host runs those versions.
+Status (2026-12-22): 1–4 implemented and validated on court (set 62 PG16 ClickBench, set 63 PG18 CBC 400 GB, tests 678–686); `reports/io-accounting.sql` updated to prefer `test_stat_io` relation and WAL `write_bytes`. Next: twilight full-system rerun (OSM, four-face SELECT, ClickBench, CBC), then siren acceptance. The 15 and 17 tiers remain untested until a farm host runs those versions.
+
+## I/O accounting findings (court validation, PG16 + PG18)
+
+Court tests 678–686 (`nvme0n1`, `wal_level = minimal`, `fsync = off`, `shared_buffers = 48 GB`) tested the new counters against every workload shape in the original `reports/io-accounting.sql` model:
+
+| Test | Ver | Script | Disk W (MB) | `test_stat_io` rel W | `test_stat_io` WAL W (`wal_lsn`) | `temp_bytes` | PG Acct W | Disk R (MB) | `test_stat_io` R |
+|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 678 | 16 | `clickbench-load` | 65,921 | 68,742 | n/a (10) | 0 | 68,751 (104%) | 71,394 | 234 |
+| 679 | 16 | `clickbench` | 27,543 | 0 | n/a (0) | 27,828 | 27,828 (101%) | 712,832 | 8,691,598 |
+| 680 | 18 | `cbc-t00-ctas` | 481,572 | 481,771 | 0 (0) | 0 | 481,771 (100%) | 8,419 | 0 |
+| 681 | 18 | `cbc-t01-vacuum` | 496,506 | 481,755 | 18,405 (14,590) | 0 | 500,160 (101%) | 481,548 | 481,989 |
+| 682 | 18 | `cbc-t02-select-max` | 6,893 | 0 | 0 (0) | 0 | 0 | 1,445,318 | 1,445,205 |
+| 683 | 18 | `cbc-t03-selectr` | 13,950 | 2 | 0 (0) | 0 | 2 | 1,448,103 | 1,445,043 |
+| 684 | 18 | `cbc-t04-index` | 152,415 | 34 | 0 (0) | 68,914 | 68,948 (45%) | 621,488 | 481,645 |
+| 685 | 18 | `cbc-t05-cluster` | 1,114,725 | 112 | 0 (0) | 545,978 | 546,090 (49%) | 1,531,786 | 963,131 |
+| 686 | 18 | `cbc-t06-iselect-max` | 464 | 0 | 0 (0) | 0 | 0 | 2,946 | 1,380 |
+
+What the new collectors closed or corrected in the accounting model:
+
+- **WAL page rewrites measured directly on PG18+ (`test_stat_io` `object = 'wal'`).** On `cbc-t01-vacuum` (681), `test_stat_wal.wal_bytes` is 13,910 MB (185M records, 0 FPI), `tests.wal_written` (`pg_wal_lsn_diff`) is 14,590 MB (`1.05×`, page/segment headers), and `test_stat_io` WAL `write_bytes` is **18,405 MB** (`1.32×` `wal_bytes`, `1.26×` `wal_written`) even with `fsync = off` and zero `fsyncs`. Durable OLTP runs on twilight will read commit-flush amplification and `fsyncs` directly from `test_stat_io` instead of inferring them from residual `iostat` writes.
+- **Checkpointer sync-queue absorption lag on `pg_stat_bgwriter.buffers_backend` (≤ PG16) avoided by `pg_stat_io`.** On 678 (`clickbench-load`, 68.8 GB `COPY FREEZE`, `SKIPINIT = 1`, `checkpoint_timeout = 3600 s`), `test_bgwriter.buffers_backend` reported only 49,153 MB (75% of disk writes). That is not a PG16 bug — it is how `CheckpointerShmem->num_backend_writes` has always worked in ≤ PG16 (`checkpointer.c`): backends queue sync requests (`max_requests = shared_buffers`), and when no checkpoint runs, the sleeping checkpointer only wakes and calls `AbsorbSyncRequests()` when `ForwardSyncRequest` hits `max_requests / 2` (`shared_buffers / 2` = 24 GiB = `3,145,728` blocks on court). Without an end-of-test `CHECKPOINT`, the trailing 19.6 GB (`< 24 GiB`) remained unabsorbed in `CheckpointerShmem` at test end (older PG16 `SKIPINIT = 1` CTAS rows on court show the same 24 GiB step quantization). `pg_stat_io` flushes directly from the backend at transaction end — which is why PG17 commit `74604a37f2` dropped `buffers_backend` from checkpointer stats — and `test_stat_io` on 678 captured all 68,742 MB (`67,496 MB` `bulkwrite` + `1,246 MB` `normal`); `get_bgwriter` and `util/metric-query-16.sql` now read backend writes from `pg_stat_io` on PG16+ too.
+- **`CREATE INDEX` (684) and `CLUSTER` (685) write and read gaps decomposed to 100%.**
+  - The earlier model attributed the entire missing ~55% of `CREATE INDEX` writes to the smgr bulk-write index file. Per-second `pg_db_size` + `pg_wait_IO:DataFileExtend` shows the new B-tree index is only **13,698 MB (9% of disk writes)**. The other **68,914 MB (45%)** is a second-pass parallel worker tuplesort merge (`IO:BuffileRead` and `IO:BuffileWrite` firing together right before `IPC:ParallelCreateIndexScan` finishes): `logtape.c` recycles blocks inside the same `BufFile`, while `pgstat_report_tempfile()` only reports peak file size at close (`temp_bytes = 68,914 MB` vs `~138 GB` written and read on disk).
+  - On `CLUSTER` (685), per-second `pg_db_size` traces all three stages live: flat at 484 GiB during heap sort spill (`477.1 GB`), climbing to 954 GiB during the smgr heap write (`+481.8 GB`), peaking at **967.6 GiB** during the internal parallel `CREATE INDEX` (`+13.7 GB` index, plus `68.9 GB` recycled-tape merge), then dropping `-484 GiB` in one second at commit when the old relfilenodes are unlinked (`1,114.6 GB` explained vs `1,114.7 GB` measured = **99.99%**).
+  - **Temp file reads (`BufFileRead`) explain `<100%` read ratios on external sorts.** Neither `blks_read` nor `pg_stat_io` counts `BufFile` reads, which is why `CLUSTER` (`63%`) and `CREATE INDEX` (`78%`) sit below 100% on `read_pct`. Adding `temp_bytes` (`read_tmp_pct` in `reports/io-accounting.sql`) brings `CLUSTER` reads to **98.5%** (`89%` on `CREATE INDEX`, missing the same recycled-tape pass).
+- **Queue 1 (`pg_buffers_dirty`) vs Queue 2 (OS `Dirty`) and swap (`so`/`si`) on read-only runs.** `pg_buffers_dirty` stayed capped at 16 MB throughout the 470 GB CTAS (`bulkwrite` ring `reuses = writes`, `evictions = 0`) and flat during the `SELECT` stages. The disk writes during read-only `select-max` (6,893 MB), `selectr` (13,950 MB), and `iselect-max` (464 MB) were prior-step `fsync = off` OS `Dirty` drain (`3,107 MB` on 682, `461 MB` on 686) plus `vmstat` swap-out onto `nvme0n1` (`3,722 MB` on 682, `13,858 MB` on 683; swap-in also explains `8,366 MB` of reads on 680 and `1,509 MB` on 686) caused by leaving the PG16 results cluster at `48 GB` `shared_buffers` alongside PG18's `48 GB` (`96 GB` total on a 128 GB single-disk host; `benchwarmer` now enforces `<= 1 GB` on `RESULTPORT` and no extra online clusters). On 678 (`clickbench-load`), the 71.4 GB `disk_r` is `\copy` reading `hits.tsv` from the same `nvme0n1`.
+- **Per-second counter batching vs live traces.** Postgres flushes `pg_stat_io` and `pg_stat_wal` from backend-local `PendingIOStats` at transaction end or parallel worker exit (`pgstat_report_stat()`), so inside a single multi-minute utility statement (`COPY`, `CTAS`, `CREATE INDEX`, `CLUSTER`) those counters step at worker exit or commit rather than smoothly every second. `iostat`, `Dirty`, `pg_db_size`, `pg_buffers_dirty` (10 s), `pg_ckpt_buffers_written`, and `pg_wait_*` update live every second throughout. Under `io_method = worker`, `pg_stat_io` credits read bytes (`128 kB/op` on parallel `bulkread` and `vacuum`) to the issuing `client backend` / `background worker` (`io worker` rows stay empty), while `pg_wait_IO:AioIoCompletion` shows the backend wait.

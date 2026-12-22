@@ -59,6 +59,13 @@ back, or running after a wipe left stock `SUDODATA=0`.
 Never `git checkout -- config`. Never “fix forward” with a fresh repo `config`
 and hand-copy a few lines. The stash round-trip **is** the workflow.
 
+## Farm Postgres clusters (hard rule)
+
+Before running benchmarks on any farm host, check `pg_lsclusters` and `SHOW shared_buffers` on every online port:
+
+- At most **two** clusters may be online: the **results** cluster (`RESULTPORT`, shrunk to **`shared_buffers = 1GB`** via `osm-mem-16.conf`) and the **test** cluster (`TESTPORT`, study `shared_buffers`, e.g. `48GB`). Stop every other major (`sudo pg_ctlcluster <ver> main stop`, `start.conf` = `manual`).
+- When benchmarking the results cluster itself (`TESTPORT = RESULTPORT` at study `shared_buffers`), stop the other test clusters first — and shrink `RESULTPORT` back to `1GB` (`osm-mem-16.conf` + restart) **before** moving `TESTPORT` to another major. Leaving two `48GB` clusters up on a `128GB` host (court, siren, twilight) pushes anonymous memory into swap on `db_disks`.
+
 ## Where to look first
 
 | Task | Start here |

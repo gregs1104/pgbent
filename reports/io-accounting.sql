@@ -1,20 +1,25 @@
 -- How much measured disk I/O Postgres's own counters account for, per test.
 --
--- Writes: shared buffer writes (checkpoint + bgwriter + backend) + WAL
--- written + temp file bytes, vs iostat write MB/s summed over the test's
--- database devices (tests.db_disks). buffers_extend is reported beside it
--- but not added: buffered extends are written again on eviction and show
--- up in the buffer writes. Bulk writes that skip shared buffers (CREATE
--- INDEX, CLUSTER, COPY FREEZE/CTAS ring writes before PG16 pg_stat_io)
--- are not in any counter, so the gap there is the point of the report.
+-- Writes: shared buffer writes (test_stat_io non-WAL write_bytes when
+-- collected, else test_bgwriter checkpoint + bgwriter + backend) + WAL
+-- written (PG18+ test_stat_io WAL write_bytes when collected, else
+-- tests.wal_written) + temp file bytes, vs iostat write MB/s summed over the
+-- test's database devices (tests.db_disks). buffers_extend is reported beside
+-- it but not added: buffered extends are written again on eviction and show up
+-- in the buffer writes. Uncounted write paths: smgr bulk writes (CREATE INDEX,
+-- CLUSTER new heap/index) and multi-pass tuplesort tape rewrites (logtape.c
+-- block reuse inside BufFile is not added to pg_stat_database.temp_bytes).
 --
--- Reads: blks_read (Postgres reads from the OS, page cache or disk) vs
--- iostat read MB/s. A ratio above 100% means the page cache served it.
+-- Reads: relation reads (test_stat_io read_bytes or blks_read) vs iostat read
+-- MB/s, plus read_tmp_pct adding temp_bytes as a lower bound on uncounted
+-- BufFileRead traffic during external sorts (CREATE INDEX, CLUSTER). Ratios
+-- above 100% mean the OS page cache served part of the scan.
 --
 -- Linux only: Darwin diskN_MB/s is read+write combined. PG17+ rows whose
 -- buffers_backend held buffers_alloc (buffers_alloc = 0) count no backend
--- writes, same rule as reports/rw-ratio.sql. Disk averages come from the
--- submission table, so rebuild it after loading new tests.
+-- writes when test_stat_io is absent, same rule as reports/rw-ratio.sql. Disk
+-- averages come from the submission table, so rebuild/insert into it after
+-- loading new tests.
 --
 --   psql -d results -f reports/io-accounting.sql
 --   psql -d results -v min_mbps=50 -f reports/io-accounting.sql
@@ -41,20 +46,33 @@ SELECT
     ELSE s.script END AS family,
   substring(t.server_version FROM 'PostgreSQL ([0-9]+)')::int AS ver,
   extract(epoch FROM t.end_time - t.start_time)::numeric AS secs,
-  (b.buffers_checkpoint + b.buffers_clean
-    + CASE WHEN substring(t.server_version FROM 'PostgreSQL ([0-9]+)')::int >= 17
-            AND b.buffers_alloc = 0 THEN 0
-           ELSE coalesce(b.buffers_backend, 0) END)::numeric * 8192 AS buf_w_bytes,
-  coalesce(b.buffers_extend, 0)::numeric * 8192 AS ext_bytes,
-  coalesce(t.wal_written, 0)::numeric AS wal_bytes,
+  io.has_io IS NOT NULL AS has_stat_io,
+  coalesce(io.rel_write_bytes,
+    (b.buffers_checkpoint + b.buffers_clean
+      + CASE WHEN substring(t.server_version FROM 'PostgreSQL ([0-9]+)')::int >= 17
+              AND b.buffers_alloc = 0 THEN 0
+             ELSE coalesce(b.buffers_backend, 0) END)::numeric * 8192) AS buf_w_bytes,
+  coalesce(io.extend_bytes, coalesce(b.buffers_extend, 0)::numeric * 8192) AS ext_bytes,
+  coalesce(io.wal_write_bytes, coalesce(t.wal_written, 0)::numeric) AS wal_bytes,
+  coalesce(t.wal_written, 0)::numeric AS wal_lsn_bytes,
+  io.wal_write_bytes AS io_wal_bytes,
   coalesce(d.temp_bytes, 0)::numeric AS temp_bytes,
-  d.blks_read::numeric * 8192 AS read_bytes,
+  coalesce(io.read_bytes, d.blks_read::numeric * 8192) AS read_bytes,
   s.avg_write_mbps::numeric AS disk_w,
   s.avg_read_mbps::numeric AS disk_r
 FROM submission s
 JOIN tests t ON t.server = s.server AND t.test = s.test
 JOIN test_bgwriter b ON b.server = s.server AND b.test = s.test
 JOIN test_stat_database d ON d.server = s.server AND d.test = s.test
+LEFT JOIN (
+  SELECT server, test, 1 AS has_io,
+    sum(write_bytes) FILTER (WHERE object <> 'wal')::numeric AS rel_write_bytes,
+    sum(write_bytes) FILTER (WHERE object = 'wal')::numeric AS wal_write_bytes,
+    sum(extend_bytes) FILTER (WHERE object <> 'wal')::numeric AS extend_bytes,
+    sum(read_bytes) FILTER (WHERE object <> 'wal')::numeric AS read_bytes
+  FROM test_stat_io
+  GROUP BY server, test
+) io ON io.server = s.server AND io.test = s.test
 WHERE s.server NOT IN ('abbey', 'decade', 'friday')
   AND s.avg_write_mbps IS NOT NULL
   AND t.end_time > t.start_time;
@@ -107,11 +125,25 @@ FROM io_acct WHERE disk_w >= :min_mbps;
 
 \echo
 \echo Reads by workload family (tests with disk read >= :min_mbps MB/s)
-\echo read_pct: Postgres blks_read MB/s as a share of disk read MB/s
+\echo read_pct: relation read MB/s / disk read MB/s; read_tmp_pct adds temp_bytes
 SELECT family, count(*) AS tests,
   round(avg(disk_r)) AS disk_r,
   round(100 * sum(pg_r) / sum(disk_r)) AS read_pct,
+  round(100 * sum(pg_r + tmp) / sum(disk_r)) AS read_tmp_pct,
   round(100 * percentile_cont(0.5) WITHIN GROUP (ORDER BY pg_r / disk_r)) AS med_pct
 FROM io_acct
 WHERE disk_r >= :min_mbps
 GROUP BY 1 ORDER BY sum(disk_r * secs) DESC;
+
+\echo
+\echo Per-test accounting where test_stat_io is collected (MB/s and % of disk)
+SELECT server, set, test, ver, script, round(secs) AS secs,
+  round(disk_w) AS disk_w, round(buf_w) AS rel_w, round(wal) AS wal_w,
+  round(wal_lsn_bytes / secs / 1048576) AS wal_lsn,
+  round(tmp) AS tmp_w,
+  CASE WHEN disk_w >= 1 THEN round(100 * pg_w / disk_w) END AS acct_w_pct,
+  round(disk_r) AS disk_r, round(pg_r) AS rel_r,
+  CASE WHEN disk_r >= 1 THEN round(100 * (pg_r + tmp) / disk_r) END AS acct_r_pct
+FROM io_acct
+WHERE has_stat_io
+ORDER BY server, test;

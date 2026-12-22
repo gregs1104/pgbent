@@ -103,6 +103,15 @@ function get_bgwriter {
       BACKEND_WRITES="coalesce(sum(writes), 0)::bigint"
     fi
     BGW=`$TESTPSQL -A -t -F" " -c "SELECT c.num_timed AS checkpoints_timed, c.num_requested AS checkpoints_req, c.buffers_written AS buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, io.buffers_backend, b.buffers_alloc, io.buffers_backend_fsync FROM pg_catalog.pg_stat_checkpointer c, pg_catalog.pg_stat_bgwriter b, (SELECT $BACKEND_WRITES AS buffers_backend, coalesce(sum(fsyncs), 0)::bigint AS buffers_backend_fsync FROM pg_catalog.pg_stat_io WHERE object='relation' AND backend_type NOT IN ('checkpointer','background writer')) io;"`
+  elif [ "$SERVER_VERSION" -ge "160000" ]; then
+    # Before PG17, pg_stat_bgwriter.buffers_backend comes from
+    # CheckpointerShmem->num_backend_writes, which the checkpointer only
+    # absorbs on checkpoints or when the sync-request queue hits
+    # shared_buffers / 2 (ForwardSyncRequest -> AbsorbSyncRequests). On
+    # SKIPINIT=1 runs without an end-of-test CHECKPOINT, up to half of
+    # shared_buffers in trailing backend writes stays unabsorbed at test end
+    # (court 678). pg_stat_io flushes from the backend at transaction end.
+    BGW=`$TESTPSQL -A -t -F" " -c "SELECT b.checkpoints_timed, b.checkpoints_req, b.buffers_checkpoint, b.buffers_clean, b.maxwritten_clean, io.buffers_backend, b.buffers_alloc, io.buffers_backend_fsync FROM pg_catalog.pg_stat_bgwriter b, (SELECT coalesce(sum(writes), 0)::bigint AS buffers_backend, coalesce(sum(fsyncs), 0)::bigint AS buffers_backend_fsync FROM pg_catalog.pg_stat_io WHERE object='relation' AND backend_type NOT IN ('checkpointer','background writer')) io;"`
   else
     BGW=`$TESTPSQL -A -t -F" " -c "select checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,buffers_backend,buffers_alloc,$BACKEND_FSYNC from pg_stat_bgwriter"`
   fi
@@ -308,6 +317,30 @@ if [ "`$RESULTPSQL -Atc "SELECT to_regclass('tests') IS NOT NULL AND to_regclass
 fi
 require_db test "$TESTDB" "$TESTPSQL" "$MAINTPSQL" \
   "The wl/* workload scripts create theirs; otherwise: createdb $TESTDB && psql -d $TESTDB -c 'CREATE EXTENSION pg_buffercache' -c 'CREATE EXTENSION pg_stat_statements'"
+
+# Guard against extra online clusters or an unshrunk results cluster eating RAM
+# next to the test cluster (override with ALLOW_EXTRA_CLUSTERS=1).
+if [ "${ALLOW_EXTRA_CLUSTERS:-0}" != "1" ]; then
+  if [ "$SOCKETS" -gt 0 ] || [ -z "$TESTHOST" ] || [ "$TESTHOST" = "localhost" ] || [ "$TESTHOST" = "127.0.0.1" ]; then
+    if command -v pg_lsclusters >/dev/null 2>&1; then
+      EXTRA_CLUSTERS=`pg_lsclusters -h 2>/dev/null | awk -v tp="$TESTPORT" -v rp="$RESULTPORT" '$4 == "online" && $3 != tp && $3 != rp { printf "%s/%s (port %s) ", $1, $2, $3 }'`
+      if [ -n "$EXTRA_CLUSTERS" ]; then
+        echo "ERROR: extra Postgres cluster(s) online alongside TESTPORT=$TESTPORT RESULTPORT=$RESULTPORT: $EXTRA_CLUSTERS"
+        echo "Stop unused clusters (sudo pg_ctlcluster <ver> main stop) or set ALLOW_EXTRA_CLUSTERS=1."
+        exit 1
+      fi
+    fi
+    if [ "$RESULTPORT" != "$TESTPORT" ] && { [ "$RESULTHOST" = "localhost" ] || [ "$RESULTHOST" = "127.0.0.1" ]; }; then
+      RES_SB_BYTES=`$RESULTPSQL -Atc "SELECT setting::bigint * 8192 FROM pg_settings WHERE name='shared_buffers'" 2>/dev/null`
+      if [ -n "$RES_SB_BYTES" ] && [ "$RES_SB_BYTES" -gt 2147483648 ]; then
+        RES_SB_HUMAN=`$RESULTPSQL -Atc "SHOW shared_buffers" 2>/dev/null`
+        echo "ERROR: results cluster on port $RESULTPORT has shared_buffers=$RES_SB_HUMAN (expected <= 1GB alongside TESTPORT=$TESTPORT)."
+        echo "Shrink the results cluster (osm-mem-16.conf + restart) before running, or set ALLOW_EXTRA_CLUSTERS=1."
+        exit 1
+      fi
+    fi
+  fi
+fi
 
 # See if this database has all the standard pgbench tables in it
 PGBENCH_TABLES=0
