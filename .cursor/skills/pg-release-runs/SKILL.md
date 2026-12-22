@@ -1341,6 +1341,25 @@ stack back-to-back newgis cycles when debugging TRIM itself.
   OSM validation: wait for the **Way** phase before judging write volume to
   the database disk. Nodes and planet-file reads will not show that.
 
+## Before starting a test: look for large disk users
+
+Do this on the host before every `./runset`, `./wl/*`, or `./benchwarmer`:
+
+```bash
+df -h /                                   # data disk headroom
+pg_lsclusters
+for p in <RESULTPORT> <TESTPORT>; do
+  psql -p $p -d postgres -Atc "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE datname NOT LIKE 'template%' ORDER BY pg_database_size(datname) DESC"
+done
+```
+
+- **Leftovers from a test you ran earlier** (a finished or failed `cbc`, `clickbench`, `gis` / OSM load, or `pgbench` database) get dropped **before** the next test starts, unless the user says a repeat still needs them. Typical runs are cleaned out before beginning another; only the database the next test will rebuild or reuse stays.
+- **Why it matters, and when it doesn't.** Junk on the SSD changes its fill state, which skews performance numbers: a result taken on a full or dirty drive has to be re-run before it is published or ranked. Runs whose purpose is auditing Postgres counters against measured I/O (the court PG18 CBC / ClickBench accounting recheck) don't care: the accounting holds on any drive state, so leftovers there are fine to leave until the user wants them gone. Flag it, don't block on it.
+- **Do not drop databases from workload scripts automatically.** CBC databases in particular stay until the user says the repeats are done; ask when unsure whose a database is.
+- **Anything but `results` on the results cluster is a misplaced leftover** (that cluster is for `results` only, at 1GB `shared_buffers`). Drop it, after confirming no test is using it.
+- **Never drop while a test is running.** Unlinking hundreds of GB lands writeback, metadata, and discard traffic in the test window and spoils the I/O accounting. Drop between tests, then wait for the drive to go idle.
+- Also look outside the databases: old `nohup.out` / `logs/`, stale `pgsql_tmp`, and orphaned datadirs of stopped majors.
+
 ## Validate each finished run
 
 ```sql

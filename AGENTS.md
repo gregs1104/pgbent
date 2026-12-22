@@ -59,6 +59,10 @@ back, or running after a wipe left stock `SUDODATA=0`.
 Never `git checkout -- config`. Never “fix forward” with a fresh repo `config`
 and hand-copy a few lines. The stash round-trip **is** the workflow.
 
+## Farm disk leftovers (hard rule)
+
+Before starting any test on a farm host, list database sizes on every online cluster and `df -h`. Drop leftover `cbc` / `clickbench` / `gis` / `pgbench` databases from earlier tests you ran before the next test begins, unless the user says repeats still need them; never from inside workload scripts, and never while a test is running (unlink I/O lands in the test window). Anything but `results` on the results cluster is a misplaced leftover. Leftovers skew performance results (a dirty drive means a re-run before publishing) but not I/O-accounting audits, so flag them rather than block on them for those. Details: `pg-release-runs` § Before starting a test.
+
 ## Farm Postgres clusters (hard rule)
 
 Before running benchmarks on any farm host, check `pg_lsclusters` and `SHOW shared_buffers` on every online port:
