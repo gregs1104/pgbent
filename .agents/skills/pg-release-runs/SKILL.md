@@ -608,6 +608,13 @@ deadline is **2026-11-12**; this lab should be weeks ahead.
 
 Fleet notes (update as needed):
 
+- **Standing testing loop.** Runs usually have a next step (next test, drop
+  leftovers, log cleanup, analysis). Keep a subscription to Slack #perf-farm
+  (`C0CGMKDNGGY`) open during farm work; each workload's `util/notify-done`
+  post is the handoff, so end the turn and act when it arrives. A
+  host-side `while pgrep` waiter is still fine when it makes sense (a step
+  that must start right away with no agent in the loop, or a workload that
+  doesn't notify). Mind the pitfalls below.
 - **Do not** use `pgrep -f` patterns that appear in the waiter’s own
   `bash -c '...'` string — twilight’s Oct 15 `wait-then-repeat` matched
   itself forever and never started `repeat-gis` after 2600 finished.
@@ -1344,6 +1351,7 @@ done
 - **Anything but `results` on the results cluster is a misplaced leftover** (that cluster is for `results` only, at 1GB `shared_buffers`). Drop it, after confirming no test is using it.
 - **Never drop while a test is running.** Unlinking hundreds of GB lands writeback, metadata, and discard traffic in the test window and spoils the I/O accounting. Drop between tests, then wait for the drive to go idle.
 - Also look outside the databases: old `nohup.out` / `logs/`, stale `pgsql_tmp`, and orphaned datadirs of stopped majors.
+- **Check the live PG parameters, then the log.** After the disk check, confirm the running servers reflect what the test is meant to measure: `SHOW` the study knobs on `TESTPORT` (`shared_buffers`, `work_mem`, `maintenance_work_mem`, `max_wal_size`, `fsync` / `wal_level`, whatever the study varies) and `SHOW shared_buffers` = `1GB` on `RESULTPORT`. Then check `ls -lh logs/pgbent.log`; over 10GB, do a single previous-run rotation: remove any old `logs/pgbent.log.1` or `logs/pgbent.log.1.gz`, move `pgbent.log` to `pgbent.log.1`, `gzip` it. This is the window to do it: no test is running and the next one is being prepared (a running `nohup` would keep writing to the renamed file). Only one previous log is kept.
 
 ## Validate each finished run
 
