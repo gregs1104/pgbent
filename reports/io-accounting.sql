@@ -15,7 +15,10 @@
 -- (before benchwarmer used calls>=1) fall back to temp_bytes. The page cache
 -- can absorb short-lived temp I/O, so a ratio below 100% on spilling queries
 -- (ClickBench) is that absorption, not missing accounting; sustained spills
--- far larger than RAM (CBC CREATE INDEX / CLUSTER) reconcile to ~100%.
+-- far larger than RAM (CBC CREATE INDEX / CLUSTER) reconcile to ~100%. These
+-- are best-case estimates, and tmp_absorbed_pct is only a rough one: large sort
+-- files always end up on disk, so even a spill the cache held at first is
+-- mostly written by the time the test ends.
 --
 -- Bulk writes are what the smgr bulk-write path puts on disk without any
 -- pg_stat_io write: for the CBC steps only, CLUSTER's rewritten relation
@@ -182,7 +185,8 @@ SELECT server, set, test, ver, script, round(secs) AS secs,
   CASE WHEN disk_w >= 1 THEN round(100 * pg_w / disk_w) END AS acct_w_pct,
   -- Share of the temp writes the page cache absorbed, when counters add up to
   -- more than the disk wrote: (counted - disk) / temp. A lower bound; blank when
-  -- nothing spilled or the disk wrote at least what was counted.
+  -- nothing spilled or the disk wrote at least what was counted. Very rough:
+  -- large sort files always reach disk eventually.
   CASE WHEN tmp >= 1 AND pg_w > disk_w THEN round(100 * least(1, (pg_w - disk_w) / tmp)) END AS tmp_absorbed_pct,
   round(disk_r) AS disk_r, round(pg_r) AS rel_r,
   CASE WHEN disk_r >= 1 THEN round(100 * (pg_r + tmp_r) / disk_r) END AS acct_r_pct
