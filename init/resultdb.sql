@@ -110,6 +110,31 @@ CREATE TABLE test_statio(
   server text NOT NULL
 );
 
+-- Tables, indexes, and TOAST during the test (util/metric-relations.sql):
+-- every 10 s, the tracked relations whose counters moved, cumulative since
+-- the start-of-test reset, in blocks. relid 0 / relkind 'd' rows are the
+-- database total from pg_stat_database. size_bytes is NULL between the
+-- once-a-minute measurements; est_blocks is pg_class.relpages.
+DROP TABLE IF EXISTS test_statio_data;
+CREATE TABLE test_statio_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  relid bigint NOT NULL,
+  nspname text, relname text, relkind text, tablename text,
+  scans bigint, blks_hit bigint, blks_read bigint,
+  est_blocks bigint, size_bytes bigint
+);
+CREATE INDEX idx_test_statio_data_test ON test_statio_data(server, test);
+
+DROP TABLE IF EXISTS tmp_statio_import;
+CREATE TABLE tmp_statio_import(
+  collected timestamp, relid bigint,
+  nspname text, relname text, relkind text, tablename text,
+  scans bigint, blks_hit bigint, blks_read bigint,
+  est_blocks bigint, size_bytes bigint
+);
+
 -- pg_stat_io (PG16+) and pg_stat_wal over the test: end minus start
 -- snapshot (util/stat-delta.sql). Byte columns are ops * op_bytes before
 -- PG18. pg_stat_io keeps only rows with activity.

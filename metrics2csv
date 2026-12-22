@@ -90,6 +90,14 @@ if [ -s "psql-statements.log" ] ; then
   $RESULTPSQL -c "INSERT INTO test_statements_data SELECT '${H}',${TESTNUM},* FROM tmp_statements_import;"
 fi
 
+if [ -s "psql-relations.log" ] ; then
+  $RESULTPSQL -c "TRUNCATE TABLE tmp_statio_import;"
+  grep -F '|' psql-relations.log | $RESULTPSQL -c "\copy tmp_statio_import FROM pstdin WITH (DELIMITER '|', NULL '')"
+  $RESULTPSQL -c "UPDATE tmp_statio_import SET collected=date_trunc('second',collected);"
+  $RESULTPSQL -c "DELETE FROM test_statio_data WHERE test=${TESTNUM} AND server='${H}'"
+  $RESULTPSQL -c "INSERT INTO test_statio_data SELECT '${H}',${TESTNUM},* FROM tmp_statio_import;"
+fi
+
 $RESULTPSQL -e -c "
 WITH S AS (
   SELECT test,server,date_trunc('second',ts) AS collected,

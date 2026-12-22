@@ -52,6 +52,7 @@ Wait events (`pg_stat_activity.wait_event_type` / `wait_event`) exist in every v
 | Every 10 s: `buffers_dirty`, `usagecount_avg` | — | `pg_buffercache_summary()` | same | same |
 | Every 10 s: buffers / dirty at each usage count (`pg_buffers_uc<N>`, `pg_buffers_dirty_uc<N>`) | — | `pg_buffercache_usage_counts()` | same | same |
 | Every 10 s: changed `pg_stat_statements` rows per queryid (`test_statements_data`) | — | — | — | `util/metric-statements.sql` |
+| Every 10 s: tables, indexes, and TOAST together — scans, buffer hits / reads, size (`test_statio_data`) | `util/metric-relations.sql` | same | same | same |
 
 ## Files
 
@@ -72,6 +73,8 @@ Counters are emitted as raw cumulative values (simple SQL, same shape in every t
 New end-of-test tables go in `prequel.sql` and `init/resultdb.sql`; new metric names get `metrics_info` rows.
 
 The PG18 additions (busy-process waits, op times, checkpoint starts, progress views, usage counts, `test_statements_data`) record I/O by source, who is waiting, Queue 1, and statement activity second by second in `test_metrics_data` and `test_statements_data`, so a finished test can be examined the way a live server would be. `util/metric-statements.sql` keeps the previous sample in a session temp table and emits only the queryids whose `calls` or `total_exec_time` moved; `benchwarmer` starts it on 18+ when `pg_stat_statements` is installed, and `metrics2csv` imports `psql-statements.log`. Collector queries carry a `/* pgbent-collector */` marker so their own `pg_stat_statements` entries are skipped. WAL timings need `track_wal_io_timing = on` (farm `conf/*/conf.d/logging.conf`).
+
+`util/metric-relations.sql` is the over-time version of `test_statio`, rooted in `pg_class` so a table, its indexes, and its TOAST share one stream (`tablename` is the owning table for all three). Production databases can have hundreds or thousands of relations, so it keeps a sticky tracked set rather than dumping everything: the top 50 by blocks fetched, plus anything already tracked until it goes 10 minutes without moving. Only relations that moved or just entered are written. Each collection also writes a database total row (`relid` 0, `relkind` `d`) from `pg_stat_database`; total minus the tracked relations is "everything else", so the untracked tail and the system catalogs (left out by `oid >= 16384`, so the collectors' own lookups don't fill the set) are still accounted for. Sizes are a separate, slower measurement: `est_blocks` (`pg_class.relpages`) is free on every row but only as fresh as the last VACUUM / ANALYZE, and `size_bytes` (`pg_relation_size()`, a stat call per relation) is measured on entry and once a minute, NULL between. Counters are cumulative since `benchwarmer`'s `pg_stat_reset()`, so a relation's first row is its whole activity so far; viewers difference rows per `relid` and carry sizes forward. The `;`-then-`\watch` idiom runs the first collection twice in the same second; keep the last row per `relid` and second. `metrics2csv` imports only lines containing `|`, since `timed-os-stats` stamps psql's final blank line.
 
 ## Order
 

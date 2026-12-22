@@ -530,6 +530,22 @@ CREATE TABLE IF NOT EXISTS tmp_statements_import(
   wal_records bigint, wal_fpi bigint, wal_bytes numeric,
   parallel_workers_launched bigint
 );
+CREATE TABLE IF NOT EXISTS test_statio_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  relid bigint NOT NULL,
+  nspname text, relname text, relkind text, tablename text,
+  scans bigint, blks_hit bigint, blks_read bigint,
+  est_blocks bigint, size_bytes bigint
+);
+CREATE INDEX IF NOT EXISTS idx_test_statio_data_test ON test_statio_data(server, test);
+CREATE TABLE IF NOT EXISTS tmp_statio_import(
+  collected timestamp, relid bigint,
+  nspname text, relname text, relkind text, tablename text,
+  scans bigint, blks_hit bigint, blks_read bigint,
+  est_blocks bigint, size_bytes bigint
+);
 ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_read_time double precision;
 ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_write_time double precision;
 TRUNCATE table metrics_info;

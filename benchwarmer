@@ -592,6 +592,8 @@ if [ "$SERVER_VERSION" -ge "180000" ] && \
   ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-statements.sql > results/$SERVERNAME/$TEST/psql-statements.log &
   PSQLSTMT=$!
 fi
+./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-relations.sql > results/$SERVERNAME/$TEST/psql-relations.log &
+PSQLREL=$!
 
 # Run the main pgbench test
 cd results/$SERVERNAME/$TEST
@@ -635,6 +637,7 @@ fi
 if [ -n "$PSQLSTMT" ] ; then
   ../../../kill_pg "${PSQLSTMT}"
 fi
+../../../kill_pg "${PSQLREL}"
 if [ "$OSDATA" -eq "1" ]; then
   # The PIDs we have will be the process ID of the Python timed-os-stats
   # process, but we must make sure to also kill the child processes (launched
