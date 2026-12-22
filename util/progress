@@ -1,5 +1,5 @@
 #!/bin/bash -e
-# Snapshot of disk, DB/WAL size, nohup.out, and the current results.txt.
+# Snapshot of disk, DB/WAL size, logs/pgbent.log, and the current results.txt.
 # Follow the OSM loader:
 #   util/progress follow
 #   util/progress f
@@ -26,7 +26,11 @@ SELECT
   server || '/' || test FROM lastset,tests where lastset=tests.set ORDER BY test DESC LIMIT 1;"
 )
 echo == Running automation:
-tail nohup.out
+if [ -f logs/pgbent.log ]; then
+  tail logs/pgbent.log
+elif [ -f nohup.out ]; then
+  tail nohup.out
+fi
 echo
 echo == Running test:
 if [ "$FOLLOW" -eq 1 ]; then
