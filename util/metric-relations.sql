@@ -17,9 +17,9 @@
 -- or ANALYZE. size_bytes, pg_relation_size(), is measured when a relation
 -- enters the set and every 6th collection (each minute), NULL otherwise.
 \set QUIET on
-CREATE TEMP TABLE pgbent_rel_prev (relid oid, scans bigint, fetched bigint, hit bigint, idle int);
-CREATE TEMP TABLE pgbent_rel_tick (n int);
-INSERT INTO pgbent_rel_tick VALUES (0);
+CREATE TEMP TABLE /* pgbent-collector */ pgbent_rel_prev (relid oid, scans bigint, fetched bigint, hit bigint, idle int);
+CREATE TEMP TABLE /* pgbent-collector */ pgbent_rel_tick (n int);
+INSERT /* pgbent-collector */ INTO pgbent_rel_tick VALUES (0);
 \set QUIET off
 
 WITH tick AS (UPDATE pgbent_rel_tick SET n = n + 1 RETURNING n),

@@ -5,7 +5,7 @@
 -- when a statement ends, so one long statement is one row at its finish.
 -- Queries marked "-collector */" (pgbent's own collectors) are left out.
 \set QUIET on
-CREATE TEMP TABLE pgbent_stmt_prev (queryid bigint, calls bigint, total_exec_time double precision);
+CREATE TEMP TABLE /* pgbent-collector */ pgbent_stmt_prev (queryid bigint, calls bigint, total_exec_time double precision);
 \set QUIET off
 
 WITH cur AS (
