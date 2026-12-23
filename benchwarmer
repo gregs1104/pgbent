@@ -602,6 +602,10 @@ echo Script $SCRIPT executing for $CLIENTS concurrent users... 1>&2
 $BENCHBIN $SCRIPTOPT -s $SCALE $TESTHOSTPARAM -p $TESTPORT -U $TESTUSER $TESTDB > results.txt 2>&1 &
 P=$!
 wait $P
+# The client's counters reach pg_stat_* when its backend exits, after the
+# 10 s collectors' last pass. Keep those running one more collection,
+# timed from here so the latency import below overlaps the wait.
+STATS_UNTIL=$(( $(date +%s) + 11 ))
 if [ -n "$BLKTRACEPID" ] ; then
   # A capture still waiting out its delay is skipped; one in progress must finish
   # before the next test so it doesn't trace that test's cache drop.
@@ -634,10 +638,6 @@ fi
 if [ -n "$PSQLBUF" ] ; then
   ../../../kill_pg "${PSQLBUF}"
 fi
-if [ -n "$PSQLSTMT" ] ; then
-  ../../../kill_pg "${PSQLSTMT}"
-fi
-../../../kill_pg "${PSQLREL}"
 if [ "$OSDATA" -eq "1" ]; then
   # The PIDs we have will be the process ID of the Python timed-os-stats
   # process, but we must make sure to also kill the child processes (launched
@@ -999,6 +999,15 @@ fi
 if [ "$OS" = "Linux" ] && [ -f meminfo.log ] ; then
   $BASEDIR/dirty-plot < meminfo.log > dirtydata.txt
 fi
+
+STATS_LEFT=$(( STATS_UNTIL - $(date +%s) ))
+if [ "$STATS_LEFT" -gt 0 ] ; then
+  sleep "$STATS_LEFT"
+fi
+if [ -n "$PSQLSTMT" ] ; then
+  ../../../kill_pg "${PSQLSTMT}"
+fi
+../../../kill_pg "${PSQLREL}"
 
 if [ -z "$BRIDGE_BEARER" ] ; then
     $BASEDIR/metrics2csv $TEST "${SERVERNAME}"

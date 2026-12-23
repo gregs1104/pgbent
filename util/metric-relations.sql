@@ -11,7 +11,7 @@
 -- pg_stat_database; the difference from the tracked rows is everything else,
 -- including the system catalogs (oid below 16384, with their indexes and
 -- TOAST), which are left out so the collectors' own catalog lookups don't
--- fill the set, as are this session's own temp tables.
+-- fill the set, as are the collectors' own pgbent_* temp tables.
 --
 -- est_blocks is pg_class.relpages, free but only as fresh as the last VACUUM
 -- or ANALYZE. size_bytes, pg_relation_size(), is measured when a relation
@@ -32,7 +32,7 @@ cur AS (
   FROM pg_class c
   WHERE c.relkind IN ('r', 'p', 'm', 't', 'i', 'I')
     AND c.oid >= 16384
-    AND c.relnamespace <> pg_my_temp_schema()
+    AND c.relname NOT LIKE 'pgbent\_%'
     AND pg_stat_get_blocks_fetched(c.oid) > 0),
 kept AS (
   SELECT c.*, p.relid IS NULL AS entered,
