@@ -129,7 +129,7 @@ def mark(x, ytext, ytip, text, ha, dx=0):
 
 # x is the bar index (2020 = 0); positions were tuned by eye for 2020-2026.
 mark(0, 14, 6.2, "M1 Release Week\n(Nov 2020)", "left")
-mark(4, 41, 35, "June: 14900K bug confirmed\nAug:  BIOS fix fails, CPU dies\nOct:  OSM load under 4 hours", "center", dx=0.25)
+mark(4, 41, 35, "June: 14900K bug confirmed\nJuly: PostGIS package bug\nAug:  BIOS fix fails, CPU dies\nOct:  OSM load under 4 hours", "center", dx=0.25)
 mark(5, 28, 25.5, "Oct:  PG18 GIN crash\nNov:  Fix verified", "center")
 mark(6, 43, 40, "Nov:  Platform guides\nDec:  I/O Accounting", "center", dx=-0.15)
 
