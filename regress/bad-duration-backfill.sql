@@ -18,6 +18,8 @@ SELECT server, test FROM tests
  WHERE start_time IS NULL OR end_time IS NULL OR end_time <= start_time
 UNION
 SELECT * FROM (VALUES ('decade', 1521), ('rising', 7554)) AS v(server, test);
+-- Without stats the planner can sort all of test_metrics_data to disk.
+ANALYZE bad_tests;
 
 DELETE FROM submission_metric_rollups d USING bad_tests b WHERE d.server = b.server AND d.test = b.test;
 DELETE FROM submission d USING bad_tests b WHERE d.server = b.server AND d.test = b.test;
