@@ -3,7 +3,7 @@
 Recorded test runtime per year, stacked by the processor that ran each test.
 
 Reads tests.server_cpu and end_time - start_time from the results database
-with psql. decade (the local dev box) is included, friday and super are not;
+with psql. decade (the local dev box) and friday (the M4 Max laptop) are included, super is not;
 tests without a CPU stamp or with a missing/negative duration are skipped, so
 re-apply regress/*-backfill.sql after any archive re-import first.
 Milestone bubbles are hand-written below.
@@ -15,6 +15,7 @@ Usage:
 
 import io
 import os
+import re
 import subprocess
 import sys
 
@@ -27,12 +28,14 @@ import pandas as pd
 SQL = """
 COPY (
   SELECT extract(year FROM start_time)::int AS year,
-         CASE WHEN server_cpu = 'R9 7700X' THEN 'R7 7700X' ELSE server_cpu END AS cpu,
+         CASE WHEN server_cpu = 'R9 7700X' THEN 'R7 7700X'
+              WHEN server = 'friday' THEN 'Apple M4 Max Laptop'
+              ELSE server_cpu END AS cpu,
          count(*) AS tests,
          round(sum(extract(epoch FROM end_time - start_time)) / 86400, 2) AS days
   FROM tests
   WHERE end_time > start_time
-    AND server NOT IN ('friday', 'super')
+    AND server <> 'super'
     AND coalesce(server_cpu, '') <> ''
     AND server_cpu <> 'R7 7800X3D'
   GROUP BY 1, 2 ORDER BY 1, 2
@@ -47,11 +50,33 @@ df = pd.read_csv(io.StringIO(csv), names=["year", "cpu", "tests", "days"])
 
 pv = df.pivot_table(index="year", columns="cpu", values="days", aggfunc="sum").fillna(0)
 pv = pv[pv.sum().sort_values(ascending=False).index]
+# Each processor keeps the tab20 color it gets by total runtime, then stack and
+# legend are re-sorted like reports/annual-runtime-inline.py: AMD, Intel, Apple,
+# NVIDIA, then by model number.
+palette = plt.get_cmap("tab20").colors
+colors = {cpu: palette[i % len(palette)] for i, cpu in enumerate(pv.columns)}
+BRAND_ORDER = {"AMD": 0, "Intel": 1, "Apple": 2, "NVIDIA": 3}
+
+
+def brand(cpu):
+    if cpu.startswith("NVIDIA"):
+        return "NVIDIA"
+    if cpu.startswith("Apple"):
+        return "Apple"
+    return "Intel" if cpu.startswith("i") else "AMD"
+
+
+def stack_key(cpu):
+    nums = re.findall(r"\d+", cpu)
+    return (BRAND_ORDER[brand(cpu)], int(nums[-1]) if nums else 0, cpu)
+
+
+pv = pv[sorted(pv.columns, key=stack_key)]
 tests = df.groupby("year")["tests"].sum()
 total = pv.sum(axis=1)
 
 fig, ax = plt.subplots(figsize=(12.5, 5.8))
-pv.plot(kind="bar", stacked=True, ax=ax, width=0.7, colormap="tab20")
+pv.plot(kind="bar", stacked=True, ax=ax, width=0.7, color=[colors[c] for c in pv.columns])
 for i, y in enumerate(pv.index):
     ax.text(i, total[y] + 0.6, f"{total[y]:.0f} days\n{tests[y]:,} tests",
             ha="center", va="bottom", fontsize=9)
