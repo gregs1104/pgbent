@@ -114,6 +114,7 @@ Plans live under `docs/plans/` in two categories:
 - [clickbench.md](docs/plans/clickbench.md) — ClickBench faces; **super** 2S cell queued (CPU/Hot compare); Cold 6 NVMe next after that
 - [seq-scan-reads.md](docs/plans/seq-scan-reads.md) — Optimizing Seq Scan Reads — Linux (twilight / court)
 - [internals-collection.md](docs/plans/internals-collection.md) — per-version map of which Postgres stats each collector captures (`pg_stat_io`, `pg_stat_wal`, checkpointer, wait events, `metric-query-*.sql` tiers)
+- [query-log.md](docs/plans/query-log.md) — tail `jsonlog` over SQL into `test_log_data` for pgtune's Query Log panel, joined to `pg_stat_statements` by `query_id`
 
 **Documentation** — topics to write for getbent.io when time allows:
 

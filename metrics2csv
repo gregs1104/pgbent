@@ -90,6 +90,32 @@ if [ -s "psql-statements.log" ] ; then
   $RESULTPSQL -c "INSERT INTO test_statements_data SELECT '${H}',${TESTNUM},* FROM tmp_statements_import;"
 fi
 
+# One jsonlog object per line after the timestamp. JSON holds | and \, so CSV
+# with control characters for quote and delimiter loads each line untouched.
+if [ -s "psql-log.log" ] ; then
+  $RESULTPSQL -c "TRUNCATE TABLE tmp_log_import;"
+  grep -F '	{' psql-log.log | $RESULTPSQL -c "\copy tmp_log_import FROM pstdin WITH (FORMAT csv, DELIMITER E'\t', QUOTE E'\x01')"
+  $RESULTPSQL -c "DELETE FROM test_log_data WHERE test=${TESTNUM} AND server='${H}'"
+  $RESULTPSQL -c "
+INSERT INTO test_log_data
+SELECT '${H}', ${TESTNUM}, date_trunc('second', collected),
+  (event->>'timestamp')::timestamptz, (event->>'pid')::int, sev, event->>'state_code',
+  (event->>'query_id')::bigint, event->>'backend_type',
+  CASE
+    WHEN msg LIKE 'duration: %' THEN 'statement'
+    WHEN msg LIKE 'temporary file: %' THEN 'temp'
+    WHEN msg ~ '^process [0-9]+ (still waiting|acquired|avoided deadlock|detected deadlock)' OR event->>'state_code' = '40P01' THEN 'lock'
+    WHEN msg ~ '^(checkpoint|restartpoint) (starting|complete)' THEN 'checkpoint'
+    WHEN msg ~ '^automatic (aggressive )?(vacuum|analyze)' THEN 'autovacuum'
+    WHEN sev IN ('ERROR', 'FATAL', 'PANIC') THEN 'error'
+    WHEN sev IN ('INFO', 'NOTICE', 'WARNING') THEN 'notice'
+    ELSE 'other' END,
+  coalesce(substring(msg FROM '^duration: ([0-9.]+) ms'),
+    substring(msg FROM '^process [0-9]+ [a-z ]+ .* after ([0-9.]+) ms'))::double precision,
+  event
+FROM (SELECT collected, event, event->>'error_severity' AS sev, event->>'message' AS msg FROM tmp_log_import) i;"
+fi
+
 if [ -s "psql-relations.log" ] ; then
   $RESULTPSQL -c "TRUNCATE TABLE tmp_statio_import;"
   grep -F '|' psql-relations.log | $RESULTPSQL -c "\copy tmp_statio_import FROM pstdin WITH (DELIMITER '|', NULL '')"

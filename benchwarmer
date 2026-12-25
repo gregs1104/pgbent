@@ -592,6 +592,12 @@ if [ "$SERVER_VERSION" -ge "180000" ] && \
   ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-statements.sql > results/$SERVERNAME/$TEST/psql-statements.log &
   PSQLSTMT=$!
 fi
+PSQLLOG=""
+if [ "$SERVER_VERSION" -ge "150000" ] && \
+   [ -n "`$TESTPSQL -Atc "SELECT pg_current_logfile('jsonlog')" 2>/dev/null`" ]; then
+  ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-log.sql > results/$SERVERNAME/$TEST/psql-log.log &
+  PSQLLOG=$!
+fi
 ./timed-os-stats $TESTPSQL -At -f $BASEDIR/util/metric-relations.sql > results/$SERVERNAME/$TEST/psql-relations.log &
 PSQLREL=$!
 
@@ -1006,6 +1012,9 @@ if [ "$STATS_LEFT" -gt 0 ] ; then
 fi
 if [ -n "$PSQLSTMT" ] ; then
   ../../../kill_pg "${PSQLSTMT}"
+fi
+if [ -n "$PSQLLOG" ] ; then
+  ../../../kill_pg "${PSQLLOG}"
 fi
 ../../../kill_pg "${PSQLREL}"
 

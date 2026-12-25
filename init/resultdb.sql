@@ -209,6 +209,33 @@ CREATE TABLE tmp_statements_import(
   parallel_workers_launched bigint
 );
 
+-- Server log events during the test (util/metric-log.sql tails jsonlog over
+-- SQL). event is the jsonlog object; the other columns are pulled out of it
+-- for filtering and joining to test_statements_data on query_id = queryid.
+-- kind and duration_ms parse message text, which assumes lc_messages = 'C'.
+-- Temp file events are logged when the file is deleted, so they mark the end
+-- of the statement that wrote them; a parallel sort's files are all logged by
+-- the leader.
+DROP TABLE IF EXISTS test_log_data;
+CREATE TABLE test_log_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  logged timestamptz NOT NULL,
+  pid int,
+  severity text,
+  state_code text,
+  query_id bigint,
+  backend_type text,
+  kind text,
+  duration_ms double precision,
+  event jsonb NOT NULL
+);
+CREATE INDEX idx_test_log_data_test ON test_log_data(server, test);
+
+DROP TABLE IF EXISTS tmp_log_import;
+CREATE TABLE tmp_log_import(collected timestamp, event jsonb);
+
 DROP TABLE IF EXISTS buckets;
 CREATE TABLE buckets (
     bucket_left numeric,

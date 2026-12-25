@@ -546,6 +546,22 @@ CREATE TABLE IF NOT EXISTS tmp_statio_import(
   scans bigint, blks_hit bigint, blks_read bigint,
   est_blocks bigint, size_bytes bigint
 );
+CREATE TABLE IF NOT EXISTS test_log_data(
+  server text NOT NULL,
+  test int NOT NULL,
+  collected timestamp NOT NULL,
+  logged timestamptz NOT NULL,
+  pid int,
+  severity text,
+  state_code text,
+  query_id bigint,
+  backend_type text,
+  kind text,
+  duration_ms double precision,
+  event jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_test_log_data_test ON test_log_data(server, test);
+CREATE TABLE IF NOT EXISTS tmp_log_import(collected timestamp, event jsonb);
 ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_read_time double precision;
 ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_write_time double precision;
 TRUNCATE table metrics_info;
