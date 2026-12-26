@@ -3,6 +3,11 @@
 source ./config
 source ./params
 
+# Harness and collector connections. Query Log and pg_stat_statements hide
+# this name. The workload launch below sets pgbench instead, so a pgbench
+# that only offers fallback_application_name does not inherit pgbent.
+export PGAPPNAME=pgbent
+
 # select-scatter-N encodes batch size in the script name; record N in
 # tests.multi. select-range instead varies MULTI on one script via
 # -Dmultiplier. Future scatter sizes are more scripts, not more MULTI values.
@@ -605,7 +610,7 @@ PSQLREL=$!
 cd results/$SERVERNAME/$TEST
 echo Script $SCRIPT executing for $CLIENTS concurrent users... 1>&2
 
-$BENCHBIN $SCRIPTOPT -s $SCALE $TESTHOSTPARAM -p $TESTPORT -U $TESTUSER $TESTDB > results.txt 2>&1 &
+PGAPPNAME=pgbench $BENCHBIN $SCRIPTOPT -s $SCALE $TESTHOSTPARAM -p $TESTPORT -U $TESTUSER $TESTDB > results.txt 2>&1 &
 P=$!
 wait $P
 # The client's counters reach pg_stat_* when its backend exits, after the

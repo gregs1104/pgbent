@@ -3,6 +3,9 @@
 . ./config
 . ./params
 
+# Same name benchwarmer uses for harness queries.
+export PGAPPNAME=pgbent
+
 # Confirm we have a useful pgbench to run
 if [ -z $BENCHBIN ] || [ ! -x $BENCHBIN ]; then
   echo ERROR:  cannot find benchmark binary $BENCHBIN , aborting

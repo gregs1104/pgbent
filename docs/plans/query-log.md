@@ -55,6 +55,8 @@ lc_messages = 'C'                 # message text is parsed for kind and duration
 
 `util/metric-log.sql`, run by `timed-os-stats` under `\watch 1`, writing `results/$SERVERNAME/$TEST/psql-log.log`. It follows the `util/metric-statements.sql` pattern: a session temp table holds state between collections, and the query carries the `/* pgbent-collector */` marker.
 
+`benchwarmer` and `runset` set `PGAPPNAME=pgbent` on harness and collector connections. The workload is launched with `PGAPPNAME=pgbench`. `jsonlog` records `application_name`, so Query Log can drop the collection without matching each query's text. `pg_stat_statements` has no application name: a collector query id seen on a `pgbent` log event is left out of the statements page too.
+
 Each collection:
 
 1. `pg_current_logfile('jsonlog')` names the active file. On the first collection, start at its current size (from `pg_ls_logdir()`), so only events from the test window are read.
