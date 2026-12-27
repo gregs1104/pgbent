@@ -18,7 +18,8 @@ Switch a variant by renaming files, never by editing them in place.
 
 | File | Holds |
 |------|-------|
-| `logging.conf` | Checkpoint/temp/statement logging, `pg_stat_statements` preload, `track_io_timing` |
+| `logging.conf` | Checkpoint/temp/statement logging, `log_lock_waits`, `pg_stat_statements` preload, `track_io_timing`. General deployable file. Default `log_min_duration_statement=5min`; only that threshold changes by workload |
+| `farm.conf` | Farm-only Query Log: `logging_collector`, `log_destination=stderr,jsonlog`, `lc_messages=C`. Omit this file outside the farm |
 | `network.conf` | `listen_addresses`, `max_connections`, parallel worker counts, comparability toggles |
 | `osm-general.conf` | WAL size, checkpoints, bgwriter, autovacuum off |
 | `osm-mem-{16,32,64,128}` | Memory tiers; exactly one is `.conf` |

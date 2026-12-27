@@ -40,16 +40,15 @@ Log events carry `query_id`, the same hash `pg_stat_statements` reports as `quer
 
 `jsonlog` (PG15+, the farm floor) writes one JSON object per event per line, with named fields: `timestamp`, `pid`, `session_id`, `line_num`, `dbname`, `user`, `application_name`, `backend_type`, `leader_pid`, `error_severity`, `state_code`, `message`, `detail`, `hint`, `context`, `statement`, `query_id`, and more. That removes the problems with text logs: multi-line entries, events split by `log_line_prefix`, and parsing that depends on locale and prefix.
 
-Add to `conf/*/conf.d/logging.conf`:
+`logging.conf` stays a general deployable file, including `log_lock_waits = on` and the default `log_min_duration_statement = 5min`. The jsonlog settings are farm-specific and live in every `conf/*/conf.d/farm.conf`. Every farm run collects the log; the only workload knob is `log_min_duration_statement` (`0` when the run needs every statement):
 
 ```
 logging_collector = on            # restart; jsonlog needs it
 log_destination = 'stderr,jsonlog'
-log_lock_waits = on
 lc_messages = 'C'                 # message text is parsed for kind and duration
 ```
 
-`stderr` stays so the human-readable log is still written, but with `logging_collector` on it moves from Debian's `/var/log/postgresql` to the data directory's `log/` (`pg_lsclusters` shows the new location). `compute_query_id = on` is already in every version's `logging.conf`. Thresholds are an open question (below): the current `log_min_duration_statement = 5min` logs almost nothing on a benchmark.
+`stderr` stays so the human-readable log is still written, but with `logging_collector` on it moves from Debian's `/var/log/postgresql` to the data directory's `log/` (`pg_lsclusters` shows the new location). `compute_query_id = on` is already in every version's `logging.conf`.
 
 ## Collector
 
@@ -92,7 +91,7 @@ Field names follow `jsonlog`'s, so a later OpenTelemetry mapping is a rename. Th
 
 Import in `metrics2csv`, beside `psql-statements.log`: JSON contains `|` and backslashes, so load with `\copy … WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')` into a one-column `jsonb` temp table, then `INSERT … SELECT` the derived columns.
 
-`kind` and `duration_ms` come from `message` text, which is stable but not structured, and is translated when `lc_messages` is not English. The farm sets `lc_messages = 'C'` in `logging.conf`; on production servers with another language, `kind` falls back to `state_code` and severity, and `duration_ms` stays NULL.
+`kind` and `duration_ms` come from `message` text, which is stable but not structured, and is translated when `lc_messages` is not English. The farm sets `lc_messages = 'C'` in `farm.conf`; on production servers with another language, `kind` falls back to `state_code` and severity, and `duration_ms` stays NULL.
 
 - `duration: 12.3 ms  statement: …` / `execute <name>: …` → `statement`
 - `temporary file: path "…", size N` → `temp`
@@ -109,8 +108,10 @@ Temp file events are logged when the file is deleted, at the end of the statemen
 - Per-second counts by `kind` into `test_metrics_data` (registered in `metrics_info`), so log activity graphs on the same timeline as everything else.
 - `pg_stat_statements_info.dealloc` as a metric, to show which intervals lost statement entries and need the log to fill them in.
 
+## Farm default
+
+Every farm run collects `jsonlog` from `farm.conf`. `log_min_duration_statement` stays the workload knob: `5min` unless the run needs every statement. Court PG18's prototype `conf.d/querylog.conf` goes away once `farm.conf` is deployed.
+
 ## Open questions
 
-- **Thresholds on the farm.** Logging every statement at 900K TPS is the benchmark. Candidates: a low `log_min_duration_statement` (e.g. 100ms) on long-statement workloads (OSM, ClickBench, CBC) and the current 5min on pgbench; or `log_min_duration_sample` with `log_statement_sample_rate`.
 - **Log location.** The log should not sit on `db_disks`; check where each farm host's `log_directory` lands.
-- **Farm run.** Court PG18 has the prototype settings in a separate `conf.d/querylog.conf` (`log_min_duration_statement = 0`, not in the tracked `logging.conf`). Next: `benchwarmer` launches the collector, and a full-size CBC run through `wl/cbc` imports into `test_log_data`, which should add checkpoints, autovacuum, and a much larger CLUSTER sort.

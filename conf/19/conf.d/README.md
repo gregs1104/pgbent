@@ -7,6 +7,8 @@ only the port number and locale related data like locale would
 be in the main config file. 
 
 Files set to .conf are used.  Unused files are labeled as .off instead.
+`logging.conf` is the general logging file. `farm.conf` is the farm-only
+Query Log include (`jsonlog`); omit it outside the farm.
 
 # Install - Debian/Ubuntu - copy
 On Debian/Ubuntu, a suitable directory is setup for you already as:
