@@ -43,6 +43,8 @@ grep -vE '^SKIPINIT=' params > params.tmp
 echo "SKIPINIT=0" >> params.tmp
 mv params.tmp params
 
+util/set-log-duration auto
+
 echo "=== buffercache-scale ==="
 grep -E '^(SCRIPT|SETTIMES|RUNTIME|SCALES|SETCLIENTS|SKIPINIT)=' params
 echo "Starting runset…"

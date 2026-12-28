@@ -4,6 +4,7 @@
 
 . ./config
 . ./params
+util/set-log-duration 0
 
 if [ -z "${BENCHBIN}" ] || [ ! -x "${BENCHBIN}" ]; then
   echo "error: run wl/clickbench first (BENCHBIN not set)" >&2

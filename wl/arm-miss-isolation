@@ -131,6 +131,7 @@ fi
   echo "BLKTRACE_SEC=$BLKTRACE_SEC"
   ./pgsysinfo 2>/dev/null | grep -E '^#' || true
 } > params
+util/set-log-duration auto
 
 TESTPSQL="${TESTPSQL:-psql -h ${TESTHOST:-localhost} -p ${TESTPORT:-5432} -U ${TESTUSER:-postgres} -d ${TESTDB:-pgbench}}"
 $TESTPSQL -v ON_ERROR_STOP=1 <<'SQL' || true

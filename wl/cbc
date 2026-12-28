@@ -167,6 +167,8 @@ if [ "${SKIP_NEWSET:-0}" != "1" ]; then
   ./newset "Complete Block Check ${SIZEGB}GB — scan clients ${SCANCLIENTS} — ${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
 fi
 
+util/set-log-duration 0
+
 echo "=== CBC ${SIZEGB}GB (database $CBC_DB) ==="
 echo "SCANCLIENTS=$SCANCLIENTS RUNTIME=$RUNTIME SKIPINIT=$SKIPINIT CBC_DB=$CBC_DB"
 

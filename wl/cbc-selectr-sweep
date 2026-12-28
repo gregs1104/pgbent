@@ -129,6 +129,8 @@ fi
 $PSQL -d "$CBC_DB" -c "CREATE EXTENSION IF NOT EXISTS pg_buffercache" \
       -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" || exit 1
 
+util/set-log-duration 0
+
 NOTE="${TUNE_NOTE}${SET_NOTE:+ — $SET_NOTE}"
 if [ "${SKIP_NEWSET:-0}" != "1" ]; then
   ./newset "CBC ${SIZEGB}GB selectr worker→gather sweep — ${NOTE}"

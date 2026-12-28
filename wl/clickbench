@@ -37,6 +37,7 @@ EOF
 
 # Default SCRIPT for a lone ./runset is query; pair driver sets load first.
 echo 'SCRIPT="clickbench"' >> params
+util/set-log-duration auto
 
 mkdir -p "$CLICKBENCH_DIR"
 CLICKBENCH_DIR="$CLICKBENCH_DIR" "$BASEDIR/util/clickbench" install

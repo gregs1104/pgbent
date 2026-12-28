@@ -40,4 +40,5 @@ psql -d gis -c "create extension pg_stat_statements"
 psql -d gis -c "create extension pg_buffercache"
 
 ./newset "OSM"
+util/set-log-duration auto
 #./runset

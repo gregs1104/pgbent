@@ -40,7 +40,7 @@ Log events carry `query_id`, the same hash `pg_stat_statements` reports as `quer
 
 `jsonlog` (PG15+, the farm floor) writes one JSON object per event per line, with named fields: `timestamp`, `pid`, `session_id`, `line_num`, `dbname`, `user`, `application_name`, `backend_type`, `leader_pid`, `error_severity`, `state_code`, `message`, `detail`, `hint`, `context`, `statement`, `query_id`, and more. That removes the problems with text logs: multi-line entries, events split by `log_line_prefix`, and parsing that depends on locale and prefix.
 
-`logging.conf` stays a general deployable file, including `log_lock_waits = on` and the default `log_min_duration_statement = 5min`. The jsonlog settings are farm-specific and live in every `conf/*/conf.d/farm.conf`. Every farm run collects the log; the only workload knob is `log_min_duration_statement` (`0` when the run needs every statement):
+`logging.conf` stays a general deployable file, including `log_lock_waits = on` and the default `log_min_duration_statement = 5min`. The jsonlog settings are farm-specific and live in every `conf/*/conf.d/farm.conf`. Every farm run collects the log. The workload knob is `zz-log-duration.conf`, which sorts after `logging.conf` and is overwritten for each test set the same way `wl/` scripts rewrite `params`: pgbench SELECT `5min`, CBC and ClickBench `0`, OSM `10ms`. `util/set-log-duration` writes the deployed file and reloads.
 
 ```
 logging_collector = on            # restart; jsonlog needs it
@@ -110,7 +110,7 @@ Temp file events are logged when the file is deleted, at the end of the statemen
 
 ## Farm default
 
-Every farm run collects `jsonlog` from `farm.conf`. `log_min_duration_statement` stays the workload knob: `5min` unless the run needs every statement. Court PG18's prototype `conf.d/querylog.conf` goes away once `farm.conf` is deployed.
+Every farm run collects `jsonlog` from `farm.conf`. Each test set overwrites deployed `zz-log-duration.conf`: pgbench SELECT `5min`, CBC and ClickBench `0`, OSM `10ms`. Court PG18's prototype `conf.d/querylog.conf` goes away once `farm.conf` is deployed.
 
 ## Open questions
 

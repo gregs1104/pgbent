@@ -18,6 +18,7 @@ echo "TOTTRANS=$TOTTRANS"  >> params
 
 SCRIPT="ctastorm-boot"
 echo "SCRIPT=$SCRIPT"  >> params
+util/set-log-duration auto
 ./benchwarmer 1
 sleep $COOLDOWN
 

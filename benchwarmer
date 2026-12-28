@@ -323,6 +323,12 @@ fi
 require_db test "$TESTDB" "$TESTPSQL" "$MAINTPSQL" \
   "The wl/* workload scripts create theirs; otherwise: createdb $TESTDB && psql -d $TESTDB -c 'CREATE EXTENSION pg_buffercache' -c 'CREATE EXTENSION pg_stat_statements'"
 
+# Workload duration lives in zz-log-duration.conf, rewritten like params.
+if ! util/set-log-duration auto; then
+  echo "ERROR: could not set log_min_duration_statement for SCRIPT=$SCRIPT"
+  exit 1
+fi
+
 # Guard against extra online clusters or an unshrunk results cluster eating RAM
 # next to the test cluster (override with ALLOW_EXTRA_CLUSTERS=1).
 if [ "${ALLOW_EXTRA_CLUSTERS:-0}" != "1" ]; then

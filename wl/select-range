@@ -60,6 +60,8 @@ if [ "${SKIP_NEWSET:-0}" != "1" ]; then
   ./newset "select-range MULTI ladder — clients ${SETCLIENTS}"
 fi
 
+util/set-log-duration auto
+
 echo "=== select-range ==="
 grep -E '^(SCRIPT|SETTIMES|RUNTIME|SETCLIENTS|SKIPINIT|SCALES)=' params || true
 echo "MULTIS=$MULTIS"

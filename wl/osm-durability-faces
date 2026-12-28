@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 . ./config
 # shellcheck source=/dev/null
 . ./params
+util/set-log-duration 10ms
 
 ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
 

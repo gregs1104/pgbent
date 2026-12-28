@@ -39,6 +39,7 @@ elif [ "${KEEP_SYSINFO_CLIENTS:-0}" != 1 ]; then
   echo 'SETCLIENTS="1 2 4 8 16 32 64"' >> params
 fi
 # KEEP_SYSINFO_CLIENTS=1: leave pgsysinfo SETCLIENTS (high-thread 2S grid).
+util/set-log-duration auto
 
 pin() {
   grep -vE "^${1}=" params > params.tmp

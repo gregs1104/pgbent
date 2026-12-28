@@ -50,6 +50,7 @@ set +e
 
 SKIP_FIRST=${SKIPINIT:-0}
 
+util/set-log-duration 5min
 setup_script nothing
 run_face 1 1 "$SKIP_FIRST"
 run_face 1 0 1

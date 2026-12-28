@@ -22,6 +22,7 @@ echo "TOTTRANS=$TOTTRANS"  >> params
 
 SCRIPT="cbc/cbc-t00-ctas"
 echo "SCRIPT=$SCRIPT"  >> params
+util/set-log-duration 0
 ./benchwarmer 1
 sleep $COOLDOWN
 

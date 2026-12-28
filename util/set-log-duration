@@ -1,0 +1,130 @@
+#!/bin/bash
+# Overwrite the test cluster's zz-log-duration.conf and reload.
+#
+# logging.conf stays at 5min. This file sorts last in conf.d, so the value
+# written here is the one the next test measures. Workload scripts call this
+# the same way they rewrite params.
+#
+# Usage (from the pgbent checkout):
+#   util/set-log-duration          # from params SCRIPT
+#   util/set-log-duration auto
+#   util/set-log-duration 10ms
+#   util/set-log-duration 0
+#   util/set-log-duration 5min
+#
+# No local conf.d (Homebrew, remote TESTHOST): print a skip and exit 0.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+. ./config
+
+WANT="${1:-auto}"
+
+duration_for_script() {
+  local s=$1
+  s=${s#\"}
+  s=${s%\"}
+  case "$s" in
+    osm2pgsql*) echo 10ms ;;
+    cbc|cbc/*|cbc-*) echo 0 ;;
+    clickbench|clickbench-*|cb-[0-9]|cb-[0-9][0-9]) echo 0 ;;
+    *) echo 5min ;;
+  esac
+}
+
+if [ "$WANT" = "auto" ]; then
+  if [ ! -f params ]; then
+    echo "set-log-duration: no params file; pass a duration" >&2
+    exit 2
+  fi
+  # shellcheck source=/dev/null
+  . ./params
+  WANT=$(duration_for_script "${SCRIPT:-}")
+fi
+
+case "$WANT" in
+  0|[0-9]*ms|[0-9]*s|[0-9]*min|[0-9]*h) ;;
+  *)
+    echo "set-log-duration: duration must be 0 or a PostgreSQL time (10ms, 5min), got '$WANT'" >&2
+    exit 2
+    ;;
+esac
+
+local_test=0
+if [ "${SOCKETS:-0}" = "1" ] || [ -z "${TESTHOST:-}" ] || [ "$TESTHOST" = "localhost" ] || [ "$TESTHOST" = "127.0.0.1" ]; then
+  local_test=1
+fi
+if [ "$local_test" -ne 1 ]; then
+  echo "set-log-duration: TESTHOST=$TESTHOST is remote; leaving log duration unchanged"
+  exit 0
+fi
+
+PSQL=(psql -X -h "${TESTHOST:-localhost}" -U "$TESTUSER" -p "$TESTPORT" -d postgres -v ON_ERROR_STOP=1)
+if [ "${SOCKETS:-0}" = "1" ]; then
+  PSQL=(psql -X -U "$TESTUSER" -p "$TESTPORT" -d postgres -v ON_ERROR_STOP=1)
+fi
+
+config_file=$("${PSQL[@]}" -Atc "SHOW config_file")
+conf_d="$(dirname "$config_file")/conf.d"
+if [ ! -d "$conf_d" ]; then
+  echo "set-log-duration: no $conf_d; leaving log duration unchanged"
+  exit 0
+fi
+
+dest="$conf_d/zz-log-duration.conf"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp" <<EOF
+# Farm Query Log duration for this test set.
+# Overwritten by util/set-log-duration. Must sort after logging.conf.
+log_min_duration_statement = ${WANT}
+EOF
+
+# conf.d files are often root-owned after a sudo copy. The postgres user can
+# still replace them when it owns the directory: write a new file, unlink, rename.
+stage="$conf_d/.zz-log-duration.tmp"
+if [ -w "$conf_d" ]; then
+  cat "$tmp" > "$stage"
+  rm -f "$dest"
+  mv "$stage" "$dest"
+elif sudo -n true 2>/dev/null; then
+  sudo -n tee "$dest" < "$tmp" >/dev/null
+else
+  echo "set-log-duration: cannot write $dest" >&2
+  exit 1
+fi
+
+# Older one-off overrides must not linger. Directory ownership is enough to
+# unlink a root-owned file.
+shopt -s nullglob
+for old in "$conf_d"/zz-log-duration*.conf; do
+  [ "$old" = "$dest" ] && continue
+  if [ -w "$conf_d" ]; then
+    rm -f "$old"
+  elif sudo -n true 2>/dev/null; then
+    sudo -n rm -f "$old"
+  fi
+  if [ -e "$old" ]; then
+    echo "set-log-duration: could not remove $old" >&2
+    exit 1
+  fi
+done
+
+"${PSQL[@]}" -c "SELECT pg_reload_conf();" >/dev/null
+
+got=""
+src=""
+for _ in 1 2 3 4 5; do
+  got=$("${PSQL[@]}" -Atc "SHOW log_min_duration_statement")
+  src=$("${PSQL[@]}" -Atc "SELECT sourcefile FROM pg_settings WHERE name = 'log_min_duration_statement'")
+  if [ "$got" = "$WANT" ] && [ "$(basename "$src")" = "zz-log-duration.conf" ]; then
+    break
+  fi
+  sleep 0.2
+done
+if [ "$got" != "$WANT" ] || [ "$(basename "$src")" != "zz-log-duration.conf" ]; then
+  echo "set-log-duration: wanted $WANT from zz-log-duration.conf, server shows $got (source $src)" >&2
+  exit 1
+fi
+echo "set-log-duration: log_min_duration_statement=$got ($src)"

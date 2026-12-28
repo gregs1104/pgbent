@@ -13,6 +13,7 @@ echo "SCRIPT=$SCRIPT "  > params
 echo "SETTIMES=$SETTIMES "  >> params
 echo "RUNTIME=$RUNTIME "  >> params
 ./pgsysinfo >> params
+util/set-log-duration auto
 
 #./runset
 
