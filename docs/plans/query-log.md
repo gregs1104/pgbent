@@ -40,7 +40,7 @@ Log events carry `query_id`, the same hash `pg_stat_statements` reports as `quer
 
 `jsonlog` (PG15+, the farm floor) writes one JSON object per event per line, with named fields: `timestamp`, `pid`, `session_id`, `line_num`, `dbname`, `user`, `application_name`, `backend_type`, `leader_pid`, `error_severity`, `state_code`, `message`, `detail`, `hint`, `context`, `statement`, `query_id`, and more. That removes the problems with text logs: multi-line entries, events split by `log_line_prefix`, and parsing that depends on locale and prefix.
 
-`logging.conf` stays a general deployable file, including `log_lock_waits = on` and the default `log_min_duration_statement = 5min`. The jsonlog settings are farm-specific and live in every `conf/*/conf.d/farm.conf`. Every farm run collects the log. The workload knob is `zz-log-duration.conf`, which sorts after `logging.conf` and is overwritten for each test set the same way `wl/` scripts rewrite `params`: pgbench SELECT `5min`, CBC and ClickBench `0`, OSM `10ms`. `util/set-log-duration` writes the deployed file and reloads.
+`logging.conf` stays a general deployable file, including `log_lock_waits = on` and the default `log_min_duration_statement = 5min`. The jsonlog settings are farm-specific and live in every `conf/*/conf.d/farm.conf`. Every farm run collects the log. The workload knob is `zz-log-duration.conf`, which sorts after `logging.conf` and is overwritten for each test set the same way `wl/` scripts rewrite `params`: pgbench SELECT `5min`, CBC and ClickBench `0`, OSM `10ms`. `util/set-log-duration` writes the deployed file and reloads. Homebrew has no `conf.d`; the same helper `ALTER SYSTEM`s the duration into `postgresql.auto.conf`.
 
 ```
 logging_collector = on            # restart; jsonlog needs it

@@ -1,9 +1,11 @@
 #!/bin/bash
-# Overwrite the test cluster's zz-log-duration.conf and reload.
+# Overwrite the test cluster's log_min_duration_statement and reload.
 #
-# logging.conf stays at 5min. This file sorts last in conf.d, so the value
-# written here is the one the next test measures. Workload scripts call this
-# the same way they rewrite params.
+# logging.conf stays at 5min. On Debian/Ubuntu, zz-log-duration.conf sorts
+# last in conf.d, so the value written here is the one the next test
+# measures. Homebrew has no conf.d; ALTER SYSTEM writes the same override
+# into postgresql.auto.conf. Workload scripts call this the same way they
+# rewrite params.
 #
 # Usage (from the pgbent checkout):
 #   util/set-log-duration          # from params SCRIPT
@@ -12,7 +14,7 @@
 #   util/set-log-duration 0
 #   util/set-log-duration 5min
 #
-# No local conf.d (Homebrew, remote TESTHOST): print a skip and exit 0.
+# Remote TESTHOST: print a skip and exit 0.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -67,49 +69,52 @@ fi
 
 config_file=$("${PSQL[@]}" -Atc "SHOW config_file")
 conf_d="$(dirname "$config_file")/conf.d"
-if [ ! -d "$conf_d" ]; then
-  echo "set-log-duration: no $conf_d; leaving log duration unchanged"
-  exit 0
-fi
+want_src="zz-log-duration.conf"
 
-dest="$conf_d/zz-log-duration.conf"
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp" <<EOF
+if [ ! -d "$conf_d" ]; then
+  # Homebrew has no conf.d. postgresql.auto.conf is the last override.
+  "${PSQL[@]}" -c "ALTER SYSTEM SET log_min_duration_statement = '${WANT}';" >/dev/null
+  want_src="postgresql.auto.conf"
+else
+  dest="$conf_d/zz-log-duration.conf"
+  tmp=$(mktemp)
+  trap 'rm -f "$tmp"' EXIT
+  cat > "$tmp" <<EOF
 # Farm Query Log duration for this test set.
 # Overwritten by util/set-log-duration. Must sort after logging.conf.
 log_min_duration_statement = ${WANT}
 EOF
 
-# conf.d files are often root-owned after a sudo copy. The postgres user can
-# still replace them when it owns the directory: write a new file, unlink, rename.
-stage="$conf_d/.zz-log-duration.tmp"
-if [ -w "$conf_d" ]; then
-  cat "$tmp" > "$stage"
-  rm -f "$dest"
-  mv "$stage" "$dest"
-elif sudo -n true 2>/dev/null; then
-  sudo -n tee "$dest" < "$tmp" >/dev/null
-else
-  echo "set-log-duration: cannot write $dest" >&2
-  exit 1
-fi
-
-# Older one-off overrides must not linger. Directory ownership is enough to
-# unlink a root-owned file.
-shopt -s nullglob
-for old in "$conf_d"/zz-log-duration*.conf; do
-  [ "$old" = "$dest" ] && continue
+  # conf.d files are often root-owned after a sudo copy. The postgres user can
+  # still replace them when it owns the directory: write a new file, unlink, rename.
+  stage="$conf_d/.zz-log-duration.tmp"
   if [ -w "$conf_d" ]; then
-    rm -f "$old"
+    cat "$tmp" > "$stage"
+    rm -f "$dest"
+    mv "$stage" "$dest"
   elif sudo -n true 2>/dev/null; then
-    sudo -n rm -f "$old"
-  fi
-  if [ -e "$old" ]; then
-    echo "set-log-duration: could not remove $old" >&2
+    sudo -n tee "$dest" < "$tmp" >/dev/null
+  else
+    echo "set-log-duration: cannot write $dest" >&2
     exit 1
   fi
-done
+
+  # Older one-off overrides must not linger. Directory ownership is enough to
+  # unlink a root-owned file.
+  shopt -s nullglob
+  for old in "$conf_d"/zz-log-duration*.conf; do
+    [ "$old" = "$dest" ] && continue
+    if [ -w "$conf_d" ]; then
+      rm -f "$old"
+    elif sudo -n true 2>/dev/null; then
+      sudo -n rm -f "$old"
+    fi
+    if [ -e "$old" ]; then
+      echo "set-log-duration: could not remove $old" >&2
+      exit 1
+    fi
+  done
+fi
 
 "${PSQL[@]}" -c "SELECT pg_reload_conf();" >/dev/null
 
@@ -118,13 +123,13 @@ src=""
 for _ in 1 2 3 4 5; do
   got=$("${PSQL[@]}" -Atc "SHOW log_min_duration_statement")
   src=$("${PSQL[@]}" -Atc "SELECT sourcefile FROM pg_settings WHERE name = 'log_min_duration_statement'")
-  if [ "$got" = "$WANT" ] && [ "$(basename "$src")" = "zz-log-duration.conf" ]; then
+  if [ "$got" = "$WANT" ] && [ "$(basename "$src")" = "$want_src" ]; then
     break
   fi
   sleep 0.2
 done
-if [ "$got" != "$WANT" ] || [ "$(basename "$src")" != "zz-log-duration.conf" ]; then
-  echo "set-log-duration: wanted $WANT from zz-log-duration.conf, server shows $got (source $src)" >&2
+if [ "$got" != "$WANT" ] || [ "$(basename "$src")" != "$want_src" ]; then
+  echo "set-log-duration: wanted $WANT from $want_src, server shows $got (source $src)" >&2
   exit 1
 fi
 echo "set-log-duration: log_min_duration_statement=$got ($src)"
