@@ -281,7 +281,7 @@ Rules for running studies in parallel:
       util/pgbent_tune also disables NVMe interrupt coalescing when nvme-cli is installed
 - [ ] Update the `server` table row (cpu/mem/disk/OS) if hardware changed — submission reports the human-readable disk from it
 - [ ] Confirm osm2pgsql version: `osm2pgsql --version`; set SCRIPT to match — but see **OSM stack freeze** below before upgrading packages
-- [ ] Planet + flat nodes paths: PLANET_FILE / NODES_FILE (defaults ~/osm/planet-latest.osm.pbf, nodes.db)
+- [ ] Planet + flat nodes paths: PLANET_FILE / NODES_FILE (defaults ~/osm/planet-latest.osm.pbf and nodes.db beside it). nodes.db must not land in results/; twilight may override NODES_FILE onto /fury0
 ```
 
 `SERVERNAME` defaults to the hostname. It is part of every study key, so keep it stable for the whole cycle.
@@ -329,8 +329,9 @@ now `INSERT … RETURNING test`, will not close an incomplete OSM row, and
 will not import `{}`. Salvage: `grep overall results/<server>/<test>/results.txt`
 then `util/repair-osm-result` if the summary line survived.
 
-Not repairable: incomplete loads (no overall line, `nodes.db` still present,
-tiny `dbsize`) — delete those test rows/dirs instead. Abbey set 11 test **64**
+Not repairable: incomplete loads (no overall line, tiny `dbsize`) — delete
+those test rows/dirs instead. `nodes.db` belongs next to the planet file,
+not in `results/`. Abbey set 11 test **64**
 was recovered this way (404 kNodes/s); test **66** was still mid-load.
 
 **Who runs studies.** Greg defines the matrix and points an agent at a host; he does

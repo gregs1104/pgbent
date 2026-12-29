@@ -11,13 +11,30 @@
 . ../../../config
 . ../../../params
 
-if [ -z "${NODES_FILE}" ] ; then
-  NODES_FILE="nodes.db"
-fi
-
 if [ -z "${PLANET_FILE}" ] ; then
   PLANET_FILE="~/osm/planet-latest.osm.pbf"
 fi
+
+# benchwarmer runs this script from results/<server>/<test>. A relative
+# nodes.db would land in that directory and get packed into upload archives.
+# Keep the flat-nodes scratch file with the planet extract unless params
+# names an absolute path (twilight puts nodes.db on a separate NVMe).
+expand_home() {
+  case "$1" in
+    "~") printf '%s\n' "$HOME" ;;
+    "~/"*) printf '%s\n' "$HOME/${1#~/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+PLANET_FILE=$(expand_home "$PLANET_FILE")
+if [ -z "${NODES_FILE}" ] ; then
+  NODES_FILE="nodes.db"
+fi
+NODES_FILE=$(expand_home "$NODES_FILE")
+case "$NODES_FILE" in
+  /*) ;;
+  *) NODES_FILE="$(dirname "$PLANET_FILE")/$NODES_FILE" ;;
+esac
 
 if [ -z "${OSMNODECACHE}" ] ; then
   OSMNODECACHE=0

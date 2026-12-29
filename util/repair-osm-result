@@ -15,7 +15,8 @@
 #   3. Recompute OSM TPS (kNodes/s) when tps is null/0
 #   4. With --metrics, run ./metrics2csv for that test (OS/power import)
 #
-# Skip incomplete loads (no overall line, nodes.db still present, tiny DB).
+# Skip incomplete loads (no overall line, tiny DB). nodes.db lives next to
+# the planet file, not in the results directory.
 
 set -euo pipefail
 

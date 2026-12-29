@@ -26,8 +26,9 @@ SKIPINIT=1
 # Linux and other hosts: leave 0.
 MULTI=0
 RECOVERY=3600
-NODES_FILE=nodes.db
 PLANET_FILE="~/osm/planet-latest.osm.pbf"
+# nodes.db lives next to the planet file, not in results/. Override with an
+# absolute NODES_FILE when the flat-nodes disk is separate (twilight /fury0).
 OSMRELPROF=0
 EOF
 
