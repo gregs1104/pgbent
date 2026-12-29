@@ -135,6 +135,9 @@ Regression and comparison UI that quantifies run-to-run variation on the workloa
   - Existing: `webreport` / `limited_webreport` use `avg(tps)` and `avg(percentile_90_latency)` grouped by scale/clients—variation is discarded, not visualized
 - [ ] **Variation report** — table or view: per (set, script, scale, clients), show mean, stddev, min, max, count for TPS and latency across repeats
   - Existing: raw material in `tests` + `timing`; `pgbench.log` captures latency stddev per run; no consolidated confidence view yet
+- [ ] **Randomize grid run order** — `runset` walks `SETCLIENTS` in list order, then repeats that ladder for each `SETTIMES`. Client 1 is always the first test after the database build, and each client-1 repeat starts right after the previous pass's maximum-client cell, when the CPU is hottest. Court set 85 sockets prepared showed the swing: 1-client repeats were 57,592 and 80,917 TPS, while clients 8–64 stayed within 0.2%. Shuffle client order so the first-after-build slot and the post-peak thermal slot move around the ladder.
+  - Existing: `runset` loop `for (( t=1; t<=$SETTIMES; t++ )); do for c in $SETCLIENTS`
+  - December 2026 court farm collectors (Query Log / jsonlog, `track_wal_io_timing`, per-second statements) cost at most 2% on the OSM and SELECT high-score peaks. Run-to-run variation is about that same size, so the overhead is hard to isolate. Published summaries have stayed usable because the high-score method keeps the best repeat and drops the slow first-after-build and other weak runs.
 
 ---
 
