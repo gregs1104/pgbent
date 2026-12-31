@@ -20,7 +20,7 @@ After enough of the space had been mapped, the database view and the storage vie
 
 ## Database view
 
-The dominant faces spell **ACIDS**: **batch, consistency, concurrency, durability, scale**. That is the ACID ranges plus **size**, spoken as workload behavior:
+The dominant faces spell **ACIDS**: **Atomicity, Consistency, Isolation, Durability, Size**. That is the ACID ranges plus **size**, spoken as workload behavior:
 
 <style>
 img { max-width: 100%; height: auto; }
@@ -123,7 +123,7 @@ The same space can be read from the drive. Storage sees five workload characteri
 4. **Short transactions versus long analytic queries** — a point lookup versus a scan, sort, or table rewrite that occupies the device for minutes
 5. **Data locality spread** — sequential heap order, random index-to-heap fetches, or a hot cached range
 
-Size versus memory is **scale**. Client concurrency is **concurrency**. Those two axes are shared, which is why the outer board is still scale × concurrency.
+Size versus memory is **scale**. Client count is **concurrency**. Those two axes are shared, which is why the outer board is still scale × concurrency.
 
 The other three storage axes are how the remaining OLTP Space faces show up on disk:
 
@@ -246,6 +246,8 @@ Five regression tests already occupy distinct spots. Each is a bite-size unit of
 Scale here is working-set pressure against RAM. A ClickBench database can be many gigabytes and still sit on the low-scale edge when it fits in memory on the standard XL hardware of the farm; on smaller memory systems it's instead high scale. CBC at 400 GB on a host with about 128 GB RAM is high scale because every stage either writes fresh files or rereads pages the previous stage pushed out.
 
 ## How a study cuts the space
+
+A **study** in pgbent is a published campaign of [test sets]({{ '/introduction/' | relative_url }}) that maps one question through this space. Most of the configuration stays pinned; the knobs under comparison move; each cell is run a few times and reported as a mean. Release snapshots such as [PostgreSQL 18]({{ '/results-summary/pg18/' | relative_url }}) keep those cuts as study tables. A study maps only a chunk of the space for the storage under test.
 
 Slice a 2D face at medium spacing, and often vary a third parameter slowly across faces. Review the grid for hotspots, then turn up detail only there. When the interesting cells sit on the edge of the grid, expand that edge rather than densifying the whole face. That is the process that found the NVIDIA CPU peak and the select-pages / select-range peak.
 
