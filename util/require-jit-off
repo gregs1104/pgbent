@@ -1,0 +1,39 @@
+#!/bin/bash
+# Refuse a farm run unless JIT is off.
+#
+# PG19's default is jit=off. Older majors default on; conf/16-18 pin it off
+# in network.conf. Launchers must not turn it back on. benchwarmer calls
+# this before every test so a leftover override cannot slip into a sample.
+#
+# Checks TESTPORT, and RESULTPORT when that is a different cluster.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+. ./config
+
+check_port() {
+  local host=$1 user=$2 port=$3 label=$4
+  local psql=(psql -X -h "$host" -U "$user" -p "$port" -d postgres -v ON_ERROR_STOP=1)
+  if [ "${SOCKETS:-0}" = "1" ] && { [ "$host" = "localhost" ] || [ "$host" = "127.0.0.1" ] || [ -z "$host" ]; }; then
+    psql=(psql -X -U "$user" -p "$port" -d postgres -v ON_ERROR_STOP=1)
+  fi
+
+  local jit src
+  if ! jit=$("${psql[@]}" -Atc "SHOW jit"); then
+    echo "require-jit-off: cannot SHOW jit on $label port $port" >&2
+    exit 1
+  fi
+  src=$("${psql[@]}" -Atc "SELECT coalesce(sourcefile, source) FROM pg_settings WHERE name = 'jit'")
+  if [ "$jit" != "off" ]; then
+    echo "require-jit-off: $label port $port has jit=$jit (source $src); want off" >&2
+    exit 1
+  fi
+  echo "require-jit-off: $label port $port jit=off ($src)"
+}
+
+check_port "${TESTHOST:-localhost}" "${TESTUSER:-$(whoami)}" "$TESTPORT" test
+
+if [ "${RESULTPORT:-}" != "$TESTPORT" ] || [ "${RESULTHOST:-localhost}" != "${TESTHOST:-localhost}" ]; then
+  check_port "${RESULTHOST:-localhost}" "${RESULTUSER:-$(whoami)}" "$RESULTPORT" results
+fi
