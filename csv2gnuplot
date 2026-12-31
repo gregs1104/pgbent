@@ -384,36 +384,25 @@ def statdata2gnuplot(in_file, output_file, graph_title, filt_text, header_signal
                     header_labels = columns[2:]
                     logger.debug("Header labels:  %s" % header_labels)
 
-                    # Darwin iostat:  previous line will have the disk device then "cpu"
-                    # Use that sketchy set of facts to figure out the disk.
+                    # Darwin iostat: previous line lists disk0 disk4 … then "cpu".
+                    # Prefix each KB/t,tps,MB/s trio with its BSD name (any count).
                     try:
-                        logger.debug("previous columns index 3=%s" % prev_columns[3])
-                        if prev_columns[3]=="cpu":
-                            darwin_format=True
-                            disk=prev_columns[2]
-                            logger.debug("Disk %s" % disk)
-                            header_labels[0]=disk+"_"+header_labels[0]
-                            header_labels[1]=disk+"_"+header_labels[1]
-                            header_labels[2]=disk+"_"+header_labels[2]
-
-                        elif prev_columns[3].startswith("disk"):
-                            # Handle two disk devices manually here.
-                            # TODO Handle more than two
-                            # TODO Reduce code duplication by handling 1 or 2
-                            darwin_format=True
-
-                            disk=prev_columns[2]
-                            logger.debug("Disk %s" % disk)
-                            header_labels[0]=disk+"_"+header_labels[0]
-                            header_labels[1]=disk+"_"+header_labels[1]
-                            header_labels[2]=disk+"_"+header_labels[2]
-
-                            disk=prev_columns[3]
-                            logger.debug("Disk %s" % disk)
-                            header_labels[3]=disk+"_"+header_labels[3]
-                            header_labels[4]=disk+"_"+header_labels[4]
-                            header_labels[5]=disk+"_"+header_labels[5]
-
+                        disk_names = []
+                        for tok in prev_columns:
+                            if tok in ("cpu", "load", "average"):
+                                break
+                            if tok.startswith("disk"):
+                                disk_names.append(tok)
+                        if disk_names:
+                            darwin_format = True
+                            for i, disk in enumerate(disk_names):
+                                base = i * 3
+                                if base + 2 >= len(header_labels):
+                                    break
+                                logger.debug("Disk %s at columns %d-%d" % (disk, base, base + 2))
+                                header_labels[base] = disk + "_" + header_labels[base]
+                                header_labels[base + 1] = disk + "_" + header_labels[base + 1]
+                                header_labels[base + 2] = disk + "_" + header_labels[base + 2]
                     except:
                         logger.debug("Failed to process previous row")
 
@@ -449,7 +438,13 @@ def statdata2gnuplot(in_file, output_file, graph_title, filt_text, header_signal
 
         match_prefix=""
         matches = False
-        if search_for is None:
+        # Darwin iostat is columnar (no device name on data rows). DISKLIST
+        # selects devices at capture time (timed-os-stats); do not require a
+        # Linux-style device token in each sample line.
+        if darwin_format:
+            matches = True
+            dataset = setlabel
+        elif search_for is None:
             matches = True
             # When there isn't really a key to filter data sets, use an empty
             # string.  All useful lines will end up in that set.
