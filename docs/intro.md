@@ -35,7 +35,7 @@ Each test set gets a serial number and a description. You create new sets with `
 INSERT INTO testset (info) VALUES ('set name');
 ```
 
-Graphs are generated per test set, plus a master comparison across sets. Each graph pair uses client count and database scale (size) on the X axes, so you can see whether an alternate configuration handles larger data sets or higher concurrency better.
+Graphs are generated per test set, plus a master comparison across sets. Each graph pair uses client count and database scale (size) on the X axes, so you can see whether an alternate configuration handles larger data sets or higher concurrency better. That grid is the founding cut of [OLTP Space]({{ '/workloads/oltp-space/' | relative_url }}).
 
 The results database is separate from the test database so you can share one results store across multiple PostgreSQL installations while comparing different builds or configurations.
 

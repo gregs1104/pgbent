@@ -23,7 +23,7 @@ Topics worth writing for [getbent.io](https://getbent.io) when there is time and
 | Overview, workloads, getting started | `docs/index.md`, `docs/intro.md` |
 | Public OSM / pgbench SELECT rankings | `docs/leaderboards.md` (`/leaderboards/`); OSM disk and power on `/leaderboards/osm-performance-power/` |
 | Setup, running, results, reports | `docs/setup.md`, `docs/running.md`, `docs/results.md`, `docs/reports.md` |
-| Workloads (pgbench, OSM, CBC) | `docs/workloads/` |
+| Workloads (OLTP Space, pgbench, OSM, CBC) | `docs/workloads/` |
 | Comparing versions / conn_method | `docs/workloads/select.md` § Comparing versions |
 | Tuning studies | `docs/model/` |
 | Platform guides (Linux RA / dirty / pdflush / coalescing, Darwin LaunchAgent) | `docs/platform/` |
@@ -53,7 +53,7 @@ Document the results-database hierarchy: how **server → test set → script �
 
 ### Benchmark parameter space
 
-Document how pgbent thinks about tests as a **5D OLTP storage space**, with **test set** holding configuration constant while one **face** is explored. Defer a standalone docs page until there is UI to demonstrate; capture the model here for now. Feature direction: [goals.md](goals.md) § OLTP storage-space face browser.
+Document how pgbent thinks about tests as **OLTP Space**, with **test set** holding configuration constant while one **face** is explored. Public write-up: [OLTP Space](../workloads/oltp-space.md). Feature direction: [goals.md](goals.md) § OLTP storage-space face browser.
 
 **Why five axes — size + ACID.** The dominant faces are **scale / batch / concurrency / parallelism / durability**. That is **size** plus the ACID ranges spoken as workload behavior: Atomicity → **batch** (how much settles together); Isolation → **concurrency** (clients / queue depth); Durability → **dur** (sync/WAL); Consistency’s practical farm face shows up as **parallelism** (how parallel work and resources are allocated — workers, gather, I/O tier, node cache, ClickBench parallel depth). Analytics sit in other spaces; do not force them into this one.
 
@@ -111,10 +111,8 @@ Scores on the cube are still stage GB/s (selectr read; CLUSTER/VACUUM/CTAS peak 
 
 Shared idea: outer grid is **scale × concurrency**; each iso cube picks three of **batch / dur / par** (plus protocol-local lat/cache/io/write% when needed). Together that is the five dominant faces — **size + ACID**. Platform quirks stay off the big board. Matplotlib polygons. Data already in results for these cells.
 
-- [ ] **5D OLTP storage space (write-up)** — **scale / batch / concurrency / parallelism / durability** (= size + ACID); test set as held axes; **3×3 scale×concurrency prototype** with iso cells; SELECT/ClickBench/select-64/OSM/CBC filled; medium → hotspot → edge; point at face browser in [goals.md](goals.md)
+- [x] **OLTP Space (write-up)** — [docs/workloads/oltp-space.md](../workloads/oltp-space.md): database view (**scale / batch / concurrency / parallelism / durability** = size + ACID) and Storage Model (size vs memory, concurrency, read/write mix, short vs long, locality); CBC write-ratio demonstration; test set as held axes; named protocol corners
   - Existing: `docs/intro.md`; crosstabs; `reports/cbc-vwg.py`; [seq-scan-reads.md](seq-scan-reads.md); `docs/workloads/osm.md`; ARM select-scatter; [clickbench.md](clickbench.md)
-  - Future home: section under Results internals or extension of intro/results (not `docs/benchmark-space.md` until warranted)
-  - Include: origin story above; repeats/`SETTIMES`; metrics-as-axes; verbal dimensions; analytics = other spaces; prototype board above; **in-RAM = low scale** for ClickBench
 - [ ] **3×3 iso face-browser prototype (code)** — Matplotlib board: outer scale×concurrency grid; hex-silhouette cubes in filled cells (SELECT, ClickBench, select-64, OSM, CBC); leave empty cells blank
 - [ ] **CBC write% stage splits (measure)** — replace estimated read/write % on the write% axis (`selectr` 0 / `cluster` ~40 / `vacuum` ~50 / `ctas` 100) with measured rMB:wMB (or equivalent) from CBC runs; rationale for the estimate was CLUSTER must read index+data to rewrite, VACUUM need not read the index
   - **First pass (2026-12-19)** — `reports/rw-ratio.sql` computes all three per test (+ disk minus WAL). Durable host-chart sets, court / siren / twilight agree within ~3 pts on disk:

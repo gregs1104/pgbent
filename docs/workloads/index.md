@@ -8,10 +8,11 @@ has_children: true
 
 # Workloads
 
-pgbent includes fixed-size and scaling workloads. Each run records one-second metrics into the results database for comparison across test sets.
+pgbent includes fixed-size and scaling workloads. Each run records one-second metrics into the results database for comparison across test sets. How those workloads sit in one model is [OLTP Space]({{ '/workloads/oltp-space/' | relative_url }}).
 
 | Workload | What it exercises |
 |----------|-------------------|
+| [OLTP Space]({{ '/workloads/oltp-space/' \| relative_url }}) | Batch, consistency, concurrency, durability, and scale; the storage model that leads to the same faces |
 | [pgbench SELECT]({{ '/workloads/select/' \| relative_url }}) | SELECT, nothing (`;`), and constant (`SELECT 1`) across client × size grids; sockets vs TCP, simple vs prepared |
 | [OpenStreetMap import]({{ '/workloads/osm' \| relative_url }}) | Planet load via osm2pgsql—COPY, index builds, checkpoint and buffer-cache pressure |
 | [Complete Block Check (CBC)]({{ '/workloads/cbc' \| relative_url }}) | Short synthetic storage stress test (CTAS, VACUUM, CLUSTER, index scans); see also the [CBC Tutorial]({{ '/workloads/cbc/tutorial/' \| relative_url }}) |

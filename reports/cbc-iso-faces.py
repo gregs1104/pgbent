@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""CBC iso-cube faces as 2D GB/s heatmaps for one server (starter).
+"""CBC iso-cube faces as 2D GB/s heatmaps from the local results database.
 
 Three faces:
   write% × parallel   — stages × Ver/W/G
   write% × durability — stages × durability
   durability × parallel — Ver/W/G (score = cluster GB/s)
 
-Input CSV columns: vwg,dur,stage,gbs,set
-  MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-faces.py \\
-    --csv /tmp/twilight-cbc-faces.csv --server twilight
+Reads reports/cbc-iso-faces.sql against RESULTS_CONN (default dbname=results).
+Empty cells stay blank when that server's copy has not landed a tick yet.
+
+  MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-faces.py
+  MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-faces.py --server court
 """
 
 from __future__ import annotations
 
 import argparse
+import io
+import os
+import subprocess
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -22,7 +27,11 @@ import pandas as pd
 from matplotlib.colors import Normalize
 
 REPO = Path(__file__).resolve().parents[1]
-OUT_DEFAULT = REPO / "docs" / "images" / "cbc-iso-faces-twilight.png"
+SQL_PATH = REPO / "reports" / "cbc-iso-faces.sql"
+OUT_DIR = REPO / "docs" / "images"
+DEFAULT_CONN = os.environ.get("RESULTS_CONN", "dbname=results")
+# Linux hosts that ran the CBC iso-face grid. Abbey is opt-in via --server.
+DEFAULT_SERVERS = ("court", "siren", "twilight")
 
 # Ordered low→high write% (placement on the write% axis).
 # % splits are data-only disk ratios (WAL removed) from reports/rw-ratio.sql.
@@ -91,14 +100,50 @@ def draw_heat(
     return im
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--csv", required=True)
-    ap.add_argument("--server", default="twilight")
-    ap.add_argument("--out", type=Path, default=OUT_DEFAULT)
-    args = ap.parse_args()
+def sql_body(path: Path) -> str:
+    lines = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("--") or stripped.startswith("\\"):
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip().rstrip(";")
 
-    df = pd.read_csv(args.csv, header=None, names=["vwg", "dur", "stage", "gbs", "set"])
+
+def fetch_faces(sql_path: Path, conn: str) -> pd.DataFrame:
+    query = sql_body(sql_path)
+    proc = subprocess.run(
+        [
+            "psql",
+            conn,
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            f"COPY ({query}) TO STDOUT WITH CSV HEADER",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(proc.stderr.strip() or f"psql failed ({proc.returncode})")
+    df = pd.read_csv(io.StringIO(proc.stdout))
+    if df.empty:
+        raise SystemExit(f"No rows from {sql_path}")
+    return df
+
+
+def chart_title(df: pd.DataFrame, server: str) -> str:
+    cpu = ""
+    if "cpu" in df.columns:
+        names = [str(v) for v in df["cpu"].dropna().unique() if str(v).strip()]
+        if names:
+            cpu = names[0]
+    label = f"{cpu} ({server})" if cpu else server
+    return f"CBC iso faces — {label}"
+
+
+def draw_server(df: pd.DataFrame, server: str, out: Path) -> None:
     vwgs = sorted(df["vwg"].unique(), key=vwg_key)
 
     # Face A: write% × par (all stages; durable slice when multiple durs exist)
@@ -125,10 +170,7 @@ def main() -> None:
 
     plt.rcParams.update({"font.size": 10})
     fig, axes = plt.subplots(3, 1, figsize=(10.5, 9.5), constrained_layout=True)
-    fig.suptitle(
-        f"CBC iso faces — {args.server} (GB/s heatmaps)",
-        fontsize=13,
-    )
+    fig.suptitle(chart_title(df, server), fontsize=13)
 
     stage_labels = [STAGE_LABELS[s] for s in STAGES]
     draw_heat(axes[0], face_wp, stage_labels, vwgs, "write% × parallel", cmap, norm)
@@ -164,13 +206,47 @@ def main() -> None:
     cbar = fig.colorbar(sm, ax=axes, fraction=0.025, pad=0.02)
     cbar.set_label("GB/s")
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(args.out, dpi=160)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=160)
     plt.close(fig)
-    print(f"wrote {args.out}")
+    print(f"wrote {out}")
     print(f"GB/s range {vmin:.1f}–{vmax:.1f}; vwgs={vwgs}")
     durs = sorted(df["dur"].unique())
     print(f"durs={durs}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--server", help="draw one server; default is every server in the query")
+    ap.add_argument("--conn", default=DEFAULT_CONN)
+    ap.add_argument("--csv", type=Path, help="optional CSV override (server,vwg,dur,stage,gbs,set)")
+    ap.add_argument("--out", type=Path, help="output PNG; only valid with --server")
+    args = ap.parse_args()
+
+    if args.csv:
+        df = pd.read_csv(args.csv)
+    else:
+        df = fetch_faces(SQL_PATH, args.conn)
+
+    if args.server:
+        servers = [args.server]
+    else:
+        servers = [s for s in DEFAULT_SERVERS if s in set(df["server"])]
+
+    if args.out and len(servers) != 1:
+        raise SystemExit("--out requires --server")
+
+    drew = 0
+    for server in servers:
+        sub = df[df["server"] == server].copy()
+        if sub.empty:
+            print(f"skip {server}: no local CBC face rows")
+            continue
+        out = args.out or (OUT_DIR / f"cbc-iso-faces-{server}.png")
+        draw_server(sub, server, out)
+        drew += 1
+    if drew == 0:
+        raise SystemExit("No iso-face rows to draw")
 
 
 if __name__ == "__main__":

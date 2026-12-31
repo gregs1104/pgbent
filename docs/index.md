@@ -46,7 +46,7 @@ The pgbent **OSM Score** grades how well PostgreSQL releases run on popular CPUs
 
 ## Workloads
 
-Databases have a broad set of use cases—read-heavy web, OLTP stores, time series analysis, analytics—and each has enough dimensions that workloads must be precisely modeled to match. pgbent provides free, calibrated, auditable workloads that target known strong and weak spots of modern storage, and that respond predictably to database tuning.
+Databases have a broad set of use cases—read-heavy web, OLTP stores, time series analysis, analytics—and each has enough dimensions that workloads must be precisely modeled to match. pgbent provides free, calibrated, auditable workloads that target known strong and weak spots of modern storage, and that respond predictably to database tuning. Those workloads sit in [OLTP Space]({{ '/workloads/oltp-space/' | relative_url }}).
 
 pgbent includes a mix of fixed-size and automatically scaling workloads. Traces are collected over time as new software and hardware are introduced.
 

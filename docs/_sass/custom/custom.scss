@@ -1,0 +1,90 @@
+// OLTP Space tables on /workloads/oltp-space/
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.oltp-board {
+  display: table;
+  border-collapse: collapse;
+  margin: 1rem 0 1.5rem;
+  width: auto;
+  max-width: 100%;
+}
+
+.oltp-board th,
+.oltp-board td {
+  border: 1px solid #6e7781;
+  padding: 0.7rem 0.75rem;
+  text-align: center;
+  min-width: 6.2rem;
+  height: 3.4rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.oltp-board th {
+  background: #f6f8fa;
+  font-weight: 600;
+}
+
+.oltp-board td.axis,
+.oltp-board th.axis {
+  text-align: right;
+  font-weight: 600;
+  background: #f6f8fa;
+  min-width: 7.2rem;
+  white-space: normal;
+}
+
+.oltp-board th.axis {
+  text-align: center;
+}
+
+.oltp-board th.scale {
+  text-align: center;
+  height: auto;
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+.oltp-board td.space {
+  font-weight: 600;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.oltp-grid {
+  display: table;
+  border-collapse: collapse;
+  margin: 1rem 0 1.5rem;
+  width: 100%;
+}
+
+.oltp-grid th,
+.oltp-grid td {
+  border: 1px solid #6e7781;
+  padding: 0.5rem 0.55rem;
+  vertical-align: middle;
+  text-align: left;
+  white-space: normal;
+}
+
+.oltp-grid th {
+  background: #f6f8fa;
+  font-weight: 600;
+  text-align: center;
+}
+
+.oltp-grid td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.oltp-grid th.num {
+  text-align: right;
+}
+
+.oltp-grid td.stage {
+  font-weight: 600;
+}
