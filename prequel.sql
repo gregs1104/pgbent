@@ -566,3 +566,9 @@ ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_read_time double p
 ALTER TABLE test_statements ADD COLUMN IF NOT EXISTS temp_blk_write_time double precision;
 TRUNCATE table metrics_info;
 \copy metrics_info from 'init/metrics_map.csv' WITH (FORMAT CSV, header);
+
+-- 2026-12-31 PG18+ pg_aios occupancy and state×length histogram
+-- (util/metric-query.sql). Reload metrics_info for pg_aios_handles /
+-- pg_aios_bytes.
+TRUNCATE table metrics_info;
+\copy metrics_info from 'init/metrics_map.csv' WITH (FORMAT CSV, header);

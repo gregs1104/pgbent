@@ -214,6 +214,24 @@ SELECT ' ', v.value, v.metric FROM
    FROM pg_stat_progress_copy HAVING count(*) > 0) p,
   LATERAL (VALUES
     (p.bp, 'pg_progress_copy_bytes_processed'), (p.bt, 'pg_progress_copy_bytes_total'),
-    (p.tp, 'pg_progress_copy_tuples_processed')) v(value, metric);
+    (p.tp, 'pg_progress_copy_tuples_processed')) v(value, metric)
+UNION ALL
+-- pg_aios is a live snapshot of in-use AIO handles, not a counter.
+-- Totals always emit so idle seconds stay on the trace.
+SELECT /* pgbent-collector */ ' ', v.value, v.metric FROM
+  (SELECT count(*)::numeric AS handles, coalesce(sum(length), 0) AS bytes
+   FROM pg_aios) a,
+  LATERAL (VALUES
+    (a.handles, 'pg_aios_handles'),
+    (a.bytes, 'pg_aios_bytes')) v(value, metric)
+UNION ALL
+-- Histogram of handle count by state and length. Empty seconds emit
+-- no histogram rows; pg_aios_handles stays 0.
+SELECT /* pgbent-collector */
+  ' ',
+  count(*),
+  'pg_aios_' || state || ':' || coalesce(length, 0)
+  FROM pg_aios
+  GROUP BY 3;
 
 \watch 1

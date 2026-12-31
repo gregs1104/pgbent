@@ -17,7 +17,7 @@ Nothing here is collected until it is also plotted; the bottleneck is the graphi
 ## Current state
 
 - **End of test:** `test_bgwriter` (`get_bgwriter` in `benchwarmer`, backend writes from `pg_stat_io` on 16+), `test_stat_io` (16+, full `backend_type × object × context` delta via `util/stat-delta.sql`), `test_stat_wal` (delta), `test_stat_database`, `test_statio`, `test_statements`, `test_buffercache` (`pg_buffercache` snapshot; `avg_usage` reaches `submission`).
-- **During the run:** tiered `util/metric-query*.sql` via `timed-os-stats`, `\watch 1`: client counts by state, max query runtime, `pg_database_size`, checkpoint / bgwriter / backend writes, relation reads and extends, WAL counters, and active client wait events; plus `util/metric-buffercache.sql` at `\watch 10` (`pg_buffercache_summary()` on 16+).
+- **During the run:** tiered `util/metric-query*.sql` via `timed-os-stats`, `\watch 1`: client counts by state, max query runtime, `pg_database_size`, checkpoint / bgwriter / backend writes, relation reads and extends, WAL counters, active client wait events, and on 18+ `pg_aios` occupancy plus a handle-count histogram by state and length; plus `util/metric-buffercache.sql` at `\watch 10` (`pg_buffercache_summary()` on 16+).
 - **Server settings:** `conf/18`, `conf/19` set `track_io_timing` and `log_checkpoints`.
 - **Not yet collected:** progress views (`pg_stat_progress_*`), non-client-backend wait events (parallel / I/O workers).
 
@@ -28,7 +28,7 @@ Nothing here is collected until it is also plotted; the bottleneck is the graphi
 | 15 (floor) | `pg_stat_bgwriter` holds checkpoint and backend writes. `pg_stat_wal`: `wal_records`, `wal_fpi`, `wal_bytes`, `wal_buffers_full`, `wal_write`, `wal_sync` (+ times with `track_wal_io_timing`). No `pg_stat_io`, no `pg_buffercache_summary()` |
 | 16 | `pg_stat_io` added (backend type × object × context; reads, writes, extends, hits, evictions, reuses, fsyncs; op counts). `pg_buffercache_summary()` added |
 | 17 | Checkpointer columns leave `pg_stat_bgwriter` for `pg_stat_checkpointer` (`num_timed`, `num_requested`, `buffers_written`, restartpoints, write/sync time). `buffers_backend` / `buffers_backend_fsync` removed (rebuild from `pg_stat_io`) |
-| 18 | `pg_stat_io` gets `read_bytes` / `write_bytes` / `extend_bytes` (multi-block I/O counted as one op, so divide bytes, as `get_bgwriter` does) and WAL rows (`object = 'wal'`). `pg_stat_wal` loses `wal_write` / `wal_sync` and their times (now in `pg_stat_io`). `pg_stat_checkpointer` adds `num_done`, `slru_written` |
+| 18 | `pg_stat_io` gets `read_bytes` / `write_bytes` / `extend_bytes` (multi-block I/O counted as one op, so divide bytes, as `get_bgwriter` does) and WAL rows (`object = 'wal'`). `pg_stat_wal` loses `wal_write` / `wal_sync` and their times (now in `pg_stat_io`). `pg_stat_checkpointer` adds `num_done`, `slru_written`. `pg_aios` lists in-use AIO handles |
 | 19 | Assume the 18 layout until checked against the release |
 
 Wait events (`pg_stat_activity.wait_event_type` / `wait_event`) exist in every version the farm runs; event names change between majors, so store them raw.
@@ -49,6 +49,7 @@ Wait events (`pg_stat_activity.wait_event_type` / `wait_event`) exist in every v
 | Per-second: `pg_stat_io` op counts and times (`pg_io_reads` / `_read_time_ms`, writes, writebacks, hits, evictions, reuses), WAL write / fsync time | — | — | — | yes |
 | Per-second: checkpoint starts / finishes, write / sync time | — | — | — | `pg_stat_checkpointer` |
 | Per-second: progress views (`pg_progress_<command>:<phase>` plus blocks / tuples done and total) for CREATE INDEX, CLUSTER, VACUUM, ANALYZE, COPY | — | — | — | yes |
+| Per-second: `pg_aios` occupancy (`pg_aios_handles`, `pg_aios_bytes`) and handle-count histogram `pg_aios_<state>:<length>` | — | — | — | yes |
 | Every 10 s: `buffers_dirty`, `usagecount_avg` | — | `pg_buffercache_summary()` | same | same |
 | Every 10 s: buffers / dirty at each usage count (`pg_buffers_uc<N>`, `pg_buffers_dirty_uc<N>`) | — | `pg_buffercache_usage_counts()` | same | same |
 | Every 10 s: changed `pg_stat_statements` rows per queryid (`test_statements_data`) | — | — | — | `util/metric-statements.sql` |

@@ -173,6 +173,8 @@ Database,pg_io_read_temp_tables,Database,1,io_read_temp_tables,bytes,counter,7,,
 Database,pg_io_read_wal,Database,1,io_read_wal,bytes,counter,7,,bytes
 Database,pg_temp_bytes,Database,1,temp_bytes,bytes,counter,7,,bytes
 Database,pg_wait_CPU,Database,1,wait_CPU,clients,gauge,7,,bytes
+Database,pg_aios_handles,Database,1,aios_handles,handles,gauge,7,,bytes
+Database,pg_aios_bytes,Database,1,aios_bytes,bytes,gauge,7,,bytes
 Database,pg_buffers_used,Database,1,buffers_used,buffers,gauge,7,,bytes
 Database,pg_buffers_dirty,Database,1,buffers_dirty,buffers,gauge,7,,bytes
 Database,pg_buffers_pinned,Database,1,buffers_pinned,buffers,gauge,7,,bytes
