@@ -8,9 +8,15 @@ parent: Workloads
 
 # OLTP Space
 
-pgbent treats each test as a point in **OLTP Space**: the range of database work that storage, memory, and the server actually have to carry. A **test set** holds configuration constant while one face of that space is explored. What people call parameter tuning is cutting those faces and looking for edges.
+pgbent treats each test as a point in **OLTP Space**: the range of database work that storage, memory, and the server actually have to carry. A **test set** holds configuration constant while one part of that space is explored. What people call parameter tuning is cutting that space and looking for edges.
 
-The original grid was **scale × clients**. Later studies added durability, parallel workers, checkpoint spread, and read/write mix. After enough of the space had been mapped, the database view and the storage view landed on the same model. [CBC]({{ '/workloads/cbc/' | relative_url }}) is the proof: one pipeline walks several storage axes while the database knobs stay the OLTP Space faces.
+The original grid was **scale × clients**. Later studies added durability, parallel workers, checkpoint spread, and read/write mix. Five axes is too many to spin as one object, so the drawing is **2 + 3**: two axes stay the outer board, and the other three sit on an **iso cube** inside each cell. The cube is an isometric projection with a hex silhouette. Each pair of those inner axes is a **face**.
+
+![CBC iso cube (starter) — high scale × low concurrency]({{ '/images/cbc-iso-cube-starter.png' | relative_url }})
+
+This starter cube is the [CBC]({{ '/workloads/cbc/' | relative_url }}) cell: high scale × low concurrency held fixed. The three inner axes are write mix, durability, and the parallel Ver/W/G ladder. The three faces are write% × durability, write% × parallel, and durability × parallel. Later heat maps on this page flatten those faces into grids.
+
+After enough of the space had been mapped, the database view and the storage view landed on the same model. CBC is the proof: one pipeline walks several storage axes while the database knobs stay the OLTP Space faces.
 
 ## Database view
 
@@ -101,7 +107,7 @@ img { max-width: 100%; height: auto; }
   </tbody>
 </table>
 
-pgbench `INSERT` appends to `pgbench_history`, which has no indexes, so that grid has no Consistency work to keep true. pgbench `UPDATE` changes `pgbench_accounts` through `aid`, the table's one primary-key index; low and high client counts both have to leave that index consistent with the heap. I/O tier and `OSMNODECACHE` stay protocol-local cuts, like CBC write% and SELECT latency.
+pgbench `INSERT` appends to `pgbench_history`, which has no indexes, so that grid has no Consistency work to keep true. pgbench `UPDATE` changes `pgbench_accounts` through `aid`, the table's one primary-key index; low and high client counts both have to leave that index consistent with the heap. I/O tier and `OSMNODECACHE` stay test shape cuts, like CBC write% and SELECT latency.
 
 Analytics sit in other spaces when the question is query shape alone. ClickBench still belongs on this board because storage sees a real working set, a real mix, and a real duration. Platform quirks such as ClickBench collation stay off the big board.
 
@@ -132,17 +138,17 @@ The other three storage axes are how the remaining OLTP Space faces show up on d
   <tbody>
     <tr>
       <td class="stage">Read versus write mix</td>
-      <td>Protocol face, often with <strong>durability</strong></td>
+      <td>Regression test face, often with <strong>durability</strong></td>
       <td>Mix changes what the device is asked to do. Durability changes how much WAL and flush ride along with those writes</td>
     </tr>
     <tr>
       <td class="stage">Short transactions versus long queries</td>
-      <td><strong>Batch</strong>, and the protocol itself</td>
+      <td><strong>Batch</strong>, and the test shape itself</td>
       <td>A short SELECT is a latency stack. A CBC <code>CLUSTER</code> or an OSM load is a long batch that fills checkpoints</td>
     </tr>
     <tr>
       <td class="stage">Data locality spread</td>
-      <td>Protocol-local <strong>parallelism</strong>, cache, and I/O class</td>
+      <td>Test shape <strong>parallelism</strong>, cache, and I/O class</td>
       <td>Sequential scans want workers and read-ahead. Random fetches want coalescing and queue depth. A clustered index range wants neither once the pages are hot</td>
     </tr>
   </tbody>
@@ -152,7 +158,7 @@ That is the join. Mapping OLTP Space from the database side and mapping what sto
 
 ## Named corners
 
-Five protocols already occupy distinct spots. Each is a bite-size unit of the same space. The outer board is scale × concurrency. High scale × high concurrency is **Analytics Space →**: a different space to map. Other empty cells stay empty until something else lands there.
+Five regression tests already occupy distinct spots. Each is a bite-size unit of the same space. The outer board is scale × concurrency. High scale × high concurrency is **Analytics Space →**: a different space to map. Other empty cells stay empty until something else lands there.
 
 <table class="oltp-board">
   <thead>
