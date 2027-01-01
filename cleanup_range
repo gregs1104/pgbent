@@ -1,15 +1,29 @@
 #!/bin/bash
 
-#Cleaning results from a range of test numbers
+# Cleaning results from a range of test numbers
+# Third parameter allows overriding the server name.
+
+# TODO wipe test_log_data, test_statements_data, and test_statio_data
 
 source ./config
-source ./params
+
+if [ -f "params" ] ; then
+        source ./params
+fi
+
 START=$1
 END=$2
+if [ -n "$3" ] ; then
+        SERVERNAME=$3
+        echo Overriding server to ${SERVERNAME}
+fi
 
 RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB"
 
 # Aborted runs can leave timing rows that block DELETE FROM tests (FK).
+# TODO This only works between runs.  Alternate approach that deletes
+# only the associated timing would work during live runs too.
+
 $RESULTPSQL -c "TRUNCATE timing"
 
 pushd "results/${SERVERNAME}"

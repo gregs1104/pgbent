@@ -1,10 +1,19 @@
 #!/bin/bash
 
-#Cleaning results from test number and all higher numbers
+# Cleaning results from test number and all higher numbers
+# Second parameter allows overriding the server name.
 
 source ./config
-source ./params
+
+if [ -f "params" ] ; then
+	source ./params
+fi
+
 TEST=$1
+if [ -n "$2" ] ; then
+	SERVERNAME=$2
+	echo Overriding server to ${SERVERNAME}
+fi
 
 # Aborted runs can leave timing rows that block DELETE FROM tests (FK).
 psql -d results -c "TRUNCATE timing"
