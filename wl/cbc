@@ -127,6 +127,13 @@ ladder() {
   done
 }
 
+# Parallel GUCs must be able to launch the labeled gather/maintenance width.
+# Raising gather above max_parallel_workers is a silent cap.
+if ! util/require-parallel-pool; then
+  echo "wl/cbc: parallel worker pool cannot run the configured gather/maintenance" >&2
+  exit 1
+fi
+
 # First step: tune the OS and TRIM the drives (see header). Runs before anything
 # touches the database, so the first write sees the trimmed drive.
 TUNE_NOTE="untuned"

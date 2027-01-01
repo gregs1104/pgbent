@@ -1,0 +1,59 @@
+#!/bin/bash
+# Refuse a CBC run whose parallel GUCs cannot actually launch.
+#
+# Raising max_parallel_workers_per_gather or
+# max_parallel_maintenance_workers above max_parallel_workers is a silent
+# no-op: the extra workers never start. max_parallel_workers itself cannot
+# exceed max_worker_processes. Siren gather-16 CBC/OSM cells and court's
+# first 12/16 remap attempt both labeled a 16-wide scan while the pool
+# stayed at the default 8.
+#
+# Checks TESTPORT only. CBC launch calls this before pgbent_tune.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+. ./config
+
+host=${TESTHOST:-localhost}
+user=${TESTUSER:-$(whoami)}
+port=$TESTPORT
+psql=(psql -X -h "$host" -U "$user" -p "$port" -d postgres -v ON_ERROR_STOP=1)
+if [ "${SOCKETS:-0}" = "1" ] && { [ "$host" = "localhost" ] || [ "$host" = "127.0.0.1" ] || [ -z "$host" ]; }; then
+  psql=(psql -X -U "$user" -p "$port" -d postgres -v ON_ERROR_STOP=1)
+fi
+
+show() {
+  local name=$1 val
+  if ! val=$("${psql[@]}" -Atc "SHOW $name"); then
+    echo "require-parallel-pool: cannot SHOW $name on test port $port" >&2
+    exit 1
+  fi
+  echo "$val"
+}
+
+mwp=$(show max_worker_processes)
+mpw=$(show max_parallel_workers)
+gather=$(show max_parallel_workers_per_gather)
+maint=$(show max_parallel_maintenance_workers)
+
+fail=0
+if [ "$mpw" -gt "$mwp" ]; then
+  echo "require-parallel-pool: max_parallel_workers=$mpw exceeds max_worker_processes=$mwp" >&2
+  fail=1
+fi
+if [ "$gather" -gt "$mpw" ]; then
+  echo "require-parallel-pool: max_parallel_workers_per_gather=$gather exceeds max_parallel_workers=$mpw" >&2
+  fail=1
+fi
+if [ "$maint" -gt "$mpw" ]; then
+  echo "require-parallel-pool: max_parallel_maintenance_workers=$maint exceeds max_parallel_workers=$mpw" >&2
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "require-parallel-pool: raise the pool with the gather/maintenance setting, or lower the setting" >&2
+  exit 1
+fi
+
+echo "require-parallel-pool: test port $port processes=$mwp pool=$mpw gather=$gather maintenance=$maint"
