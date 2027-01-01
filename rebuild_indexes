@@ -1,0 +1,187 @@
+#!/bin/bash
+# Rebuild results-DB indexes by DROP then CREATE.
+#
+# REINDEX keeps the old index until the new one commits, so a bloated
+# idx_test_metrics_test can fill the disk (old 28 GB + new tree + sort spill).
+# Dropping first frees that space. UNIQUE/PK indexes need their constraints
+# dropped, and FKs that reference those keys dropped, then both put back.
+#
+# No args: list public indexes and sizes.
+# One name: rebuild that index.
+# all: drop every public index, then rebuild largest first.
+#
+# Run on the analysis host between loads, not on a box that is collecting.
+# A failed CREATE leaves the index missing; restore SQL is written to
+# logs/rebuild-indexes-restore.sql before any drop.
+
+set -e
+
+source ./config
+if [ -f params ]; then
+	source ./params
+fi
+
+RESULTPSQL="psql -h $RESULTHOST -U $RESULTUSER -p $RESULTPORT -d $RESULTDB -v ON_ERROR_STOP=1"
+
+list_indexes() {
+	$RESULTPSQL -c "
+SELECT t.relname AS table,
+  c.relname AS index,
+  pg_size_pretty(pg_relation_size(c.oid)) AS size,
+  i.indisunique AS uniq,
+  EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = c.oid) AS constraint
+FROM pg_index i
+JOIN pg_class c ON c.oid = i.indexrelid
+JOIN pg_class t ON t.oid = i.indrelid
+JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE n.nspname = 'public'
+ORDER BY pg_relation_size(c.oid) DESC, c.relname;
+"
+}
+
+if [ -z "$1" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+	echo "Usage: rebuild_indexes [index|all]"
+	echo "No args lists indexes. DROP then CREATE avoids REINDEX disk overlap."
+	echo
+	list_indexes
+	exit 0
+fi
+
+TARGET=$1
+
+if [ "$TARGET" != "all" ]; then
+	FOUND=$($RESULTPSQL -At -v target="$TARGET" <<'SQL'
+SELECT 1
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind = 'i' AND c.relname = :'target';
+SQL
+)
+	if [ "$FOUND" != "1" ]; then
+		echo "No public index named $TARGET" >&2
+		exit 1
+	fi
+fi
+
+mkdir -p logs
+RESTORE=logs/rebuild-indexes-restore.sql
+
+$RESULTPSQL -q -At -v target="$TARGET" <<'SQL' > "$RESTORE"
+SELECT '-- restore after a failed rebuild_indexes ' || :'target';
+
+SELECT pg_get_indexdef(c.oid) || ';'
+FROM pg_index i
+JOIN pg_class c ON c.oid = i.indexrelid
+JOIN pg_class t ON t.oid = i.indrelid
+JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE n.nspname = 'public'
+  AND (:'target' = 'all' OR c.relname = :'target')
+ORDER BY pg_relation_size(c.oid) DESC, c.relname;
+
+SELECT format(
+  'ALTER TABLE %I ADD CONSTRAINT %I %s USING INDEX %I;',
+  t.relname,
+  con.conname,
+  CASE con.contype WHEN 'p' THEN 'PRIMARY KEY' ELSE 'UNIQUE' END,
+  c.relname)
+FROM pg_constraint con
+JOIN pg_class c ON c.oid = con.conindid
+JOIN pg_class t ON t.oid = con.conrelid
+JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE n.nspname = 'public'
+  AND con.contype IN ('p', 'u')
+  AND (:'target' = 'all' OR c.relname = :'target');
+
+SELECT format(
+  'ALTER TABLE %s ADD CONSTRAINT %I %s;',
+  f.conrelid::regclass,
+  f.conname,
+  pg_get_constraintdef(f.oid))
+FROM pg_constraint f
+WHERE f.contype = 'f'
+  AND f.connamespace = 'public'::regnamespace
+  AND f.confrelid IN (
+    SELECT i.indrelid
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indexrelid
+    JOIN pg_constraint con ON con.conindid = c.oid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND con.contype IN ('p', 'u')
+      AND (:'target' = 'all' OR c.relname = :'target')
+  );
+SQL
+
+echo "Restore SQL: $RESTORE"
+echo "Dropping, then creating $TARGET"
+
+$RESULTPSQL -v target="$TARGET" <<'SQL'
+CREATE TEMP TABLE idx_plan AS
+SELECT c.oid AS idxoid,
+  c.relname AS idxname,
+  t.oid AS reloid,
+  t.relname AS tablename,
+  pg_relation_size(c.oid) AS bytes,
+  pg_get_indexdef(c.oid) AS indexdef,
+  con.conname,
+  con.contype
+FROM pg_index i
+JOIN pg_class c ON c.oid = i.indexrelid
+JOIN pg_class t ON t.oid = i.indrelid
+JOIN pg_namespace n ON n.oid = t.relnamespace
+LEFT JOIN pg_constraint con
+  ON con.conindid = c.oid AND con.contype IN ('p', 'u')
+WHERE n.nspname = 'public'
+  AND (:'target' = 'all' OR c.relname = :'target');
+
+CREATE TEMP TABLE fk_plan AS
+SELECT DISTINCT
+  f.conrelid::regclass AS tbl,
+  f.conname,
+  pg_get_constraintdef(f.oid) AS def
+FROM pg_constraint f
+JOIN idx_plan p ON f.confrelid = p.reloid
+WHERE f.contype = 'f'
+  AND p.conname IS NOT NULL;
+
+SELECT format('ALTER TABLE %s DROP CONSTRAINT %I', tbl, conname)
+FROM fk_plan
+ORDER BY tbl, conname
+\gexec
+
+SELECT format('ALTER TABLE %I DROP CONSTRAINT %I', tablename, conname)
+FROM idx_plan
+WHERE conname IS NOT NULL
+ORDER BY tablename, conname
+\gexec
+
+SELECT format('DROP INDEX %I', idxname)
+FROM idx_plan
+WHERE conname IS NULL
+ORDER BY bytes DESC, idxname
+\gexec
+
+SELECT indexdef
+FROM idx_plan
+ORDER BY bytes DESC, idxname
+\gexec
+
+SELECT format(
+  'ALTER TABLE %I ADD CONSTRAINT %I %s USING INDEX %I',
+  tablename,
+  conname,
+  CASE contype WHEN 'p' THEN 'PRIMARY KEY' ELSE 'UNIQUE' END,
+  idxname)
+FROM idx_plan
+WHERE conname IS NOT NULL
+ORDER BY tablename, conname
+\gexec
+
+SELECT format('ALTER TABLE %s ADD CONSTRAINT %I %s', tbl, conname, def)
+FROM fk_plan
+ORDER BY tbl, conname
+\gexec
+SQL
+
+echo "Rebuilt $TARGET"
+list_indexes
