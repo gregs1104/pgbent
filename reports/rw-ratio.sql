@@ -45,15 +45,21 @@ WITH t AS (
   WHERE t.server = :'server' AND t.set = :set
 ),
 sec AS (
-  SELECT m.server, m.test, date_trunc('second', m.collected) AS sec,
-    sum(m.value) FILTER (WHERE m.metric LIKE '%\_rMB/s') AS r,
-    sum(m.value) FILTER (WHERE m.metric LIKE '%\_wMB/s') AS w
-  FROM test_metrics_data m
-  JOIN t USING (server, test)
-  WHERE (m.metric LIKE '%\_rMB/s' OR m.metric LIKE '%\_wMB/s')
-    AND (t.db_disks IS NULL
-         OR split_part(m.metric, '_', 1) = ANY(string_to_array(t.db_disks, ' ')))
+  SELECT server, test, sec,
+    sum(dev_mbps) FILTER (WHERE metric LIKE '%\_rMB/s') AS r,
+    sum(dev_mbps) FILTER (WHERE metric LIKE '%\_wMB/s') AS w
+  FROM (
+    SELECT m.server, m.test, date_trunc('second', m.collected) AS sec, m.metric,
+      count(*) AS n, sum(m.value) AS dev_mbps
+    FROM test_metrics_data m
+    JOIN t USING (server, test)
+    WHERE (m.metric LIKE '%\_rMB/s' OR m.metric LIKE '%\_wMB/s')
+      AND (t.db_disks IS NULL
+           OR split_part(m.metric, '_', 1) = ANY(string_to_array(t.db_disks, ' ')))
+    GROUP BY 1, 2, 3, 4
+  ) per_dev
   GROUP BY 1, 2, 3
+  HAVING max(n) = 1
 ),
 disk AS (
   SELECT server, test, sum(r)::numeric AS r_mb, sum(w)::numeric AS w_mb

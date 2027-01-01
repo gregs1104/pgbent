@@ -181,38 +181,65 @@ CREATE OR REPLACE VIEW write_internals AS
   -- report the aggregate while OSM source, temp, and root/log disks on the
   -- same host stay out. Darwin diskN_MB/s is read+write combined, so it
   -- feeds both the read and write columns. Linux device rows in one sample
-  -- differ by microseconds, hence the date_trunc.
+  -- differ by microseconds, hence the date_trunc. Count samples per device
+  -- metric in that second and drop the second when any count is over 1:
+  -- two iostat samples in one truncated second would otherwise sum into a
+  -- false peak (siren CBC selectr test 3698: 8.4+8.4 → 16.8 GB/s).
   (
   SELECT round(avg(sec_mbps)) FROM (
-    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
-    WHERE tests.server=d.server AND tests.test=d.test AND
-      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
-      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
-    GROUP BY date_trunc('second', d.collected)) s
+    SELECT sum(dev_mbps) AS sec_mbps FROM (
+      SELECT date_trunc('second', d.collected) AS sec, d.metric,
+             count(*) AS n, sum(d.value) AS dev_mbps
+      FROM test_metrics_data d
+      WHERE tests.server=d.server AND tests.test=d.test AND
+        (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
+        split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+      GROUP BY 1, 2
+    ) per_dev
+    GROUP BY sec
+    HAVING max(n) = 1) s
   ) AS avg_write_MBps,
   (
   SELECT round(max(sec_mbps)) FROM (
-    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
-    WHERE tests.server=d.server AND tests.test=d.test AND
-      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
-      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
-    GROUP BY date_trunc('second', d.collected)) s
+    SELECT sum(dev_mbps) AS sec_mbps FROM (
+      SELECT date_trunc('second', d.collected) AS sec, d.metric,
+             count(*) AS n, sum(d.value) AS dev_mbps
+      FROM test_metrics_data d
+      WHERE tests.server=d.server AND tests.test=d.test AND
+        (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_wMB/s') AND
+        split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+      GROUP BY 1, 2
+    ) per_dev
+    GROUP BY sec
+    HAVING max(n) = 1) s
   ) AS max_write_MBps,
   (
   SELECT round(avg(sec_mbps)) FROM (
-    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
-    WHERE tests.server=d.server AND tests.test=d.test AND
-      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
-      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
-    GROUP BY date_trunc('second', d.collected)) s
+    SELECT sum(dev_mbps) AS sec_mbps FROM (
+      SELECT date_trunc('second', d.collected) AS sec, d.metric,
+             count(*) AS n, sum(d.value) AS dev_mbps
+      FROM test_metrics_data d
+      WHERE tests.server=d.server AND tests.test=d.test AND
+        (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
+        split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+      GROUP BY 1, 2
+    ) per_dev
+    GROUP BY sec
+    HAVING max(n) = 1) s
   ) AS avg_read_MBps,
   (
   SELECT round(max(sec_mbps)) FROM (
-    SELECT sum(d.value) AS sec_mbps FROM test_metrics_data d
-    WHERE tests.server=d.server AND tests.test=d.test AND
-      (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
-      split_part(d.metric, '_', 1) = ANY(dbdev.devs)
-    GROUP BY date_trunc('second', d.collected)) s
+    SELECT sum(dev_mbps) AS sec_mbps FROM (
+      SELECT date_trunc('second', d.collected) AS sec, d.metric,
+             count(*) AS n, sum(d.value) AS dev_mbps
+      FROM test_metrics_data d
+      WHERE tests.server=d.server AND tests.test=d.test AND
+        (d.metric ~ '^disk[0-9]+_MB/s$' OR d.metric LIKE '%\_rMB/s') AND
+        split_part(d.metric, '_', 1) = ANY(dbdev.devs)
+      GROUP BY 1, 2
+    ) per_dev
+    GROUP BY sec
+    HAVING max(n) = 1) s
   ) AS max_read_MBps,
   -- Average queue depth: each second take the deepest aqu-sz across the
   -- database devices, then average those (Mac has no aqu-sz → NULL).
