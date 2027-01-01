@@ -28,10 +28,9 @@ WITH base AS (
     AND wal_level = 'replica'
     AND fsync = 'on'
     AND script NOT LIKE '%iselect%'
+    AND server <> 'abbey'
     AND NOT (
       server = 'siren'
-      AND substring(server_ver FROM 'PostgreSQL ([0-9]+)')::int = 18
-      AND coalesce(io_max_workers, io_workers) = 12
       AND w_p_g::int = 16
     )
 ),

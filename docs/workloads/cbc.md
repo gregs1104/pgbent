@@ -198,8 +198,8 @@ Best durable (`replica` / `fsync=on`) peak GB/s on the four stages that have pro
 
 | cpu | selectr | cluster | vacuum | ctas |
 | --- | --- | --- | --- | --- |
-| R5 9600X | 13.8 | 11.1 | 9.0 | 8.3 |
-| i5-13600K | 13.1 | 10.0 | 10.7 | 9.8 |
+| R5 9600X | 13.8 | 10.6 | 9.0 | 8.3 |
+| i5-13600K | 13.1 | 11.4 | 11.1 | 11.2 |
 | NVIDIA P4242 | 10.9 | 11.2 | 4.0 | 6.7 |
 | Apple M4 Max Studio | 6.3 | 5.4 | 1.7 | 4.8 |
 

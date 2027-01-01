@@ -22,7 +22,7 @@ Find how fast PostgreSQL can drive sequential heap reads on a given host, and wh
 |------|-----|--------|
 | **twilight** | x86 (13600K) | First CBC calibration host; Fury G5 array. PG18 story filled: stock **168** (3/8) selectr **9.8** / CLUSTER **10.5**; XL **170** (8/8) selectr **10.9** / CLUSTER **11.4**. PG19 host-tune revisit **172**: selectr **10.9**, CLUSTER **9.2** (prefer over soft **166**). PG17 pre-AIO **167**: selectr **12.8**, CLUSTER **9.3**. |
 | **court** | arm64 (DGX Spark / GB10) | Second Linux host; popular off-the-shelf box. Tuned PG18 set **55** (`io_workers=12`, gather 16): selectr **10.9**, CLUSTER **11.2**. PG16 pre-AIO set **56** (gather 8 / maint 2): selectr **10.9**, CLUSTER **8.7**. Stock set **40** was 10.5 / 10.9. |
-| **siren** | x86 (9600X; 9950X later) | Hands-on review host. PG19 tuned set **124**: selectr ~11.9 GB/s, CLUSTER **12.5**. Replica version map is done, including PG17 set **130**: selectr **13.8**, CLUSTER **8.4**. **Next:** filesystem face on the champion host. |
+| **siren** | x86 (9600X; 9950X later) | Hands-on review host. Remaining durable PG19 cell is stock set **125**: selectr **11.8**, CLUSTER **10.6**. Gather-**16** sets **124** / **127** / **128** were dropped: `max_parallel_workers` stayed **8**. PG17 set **130**: selectr **13.8**, CLUSTER **8.4**. **Next:** filesystem face on the champion host. |
 
 ## Workload progression
 
@@ -61,7 +61,7 @@ On **nano/tiny**, PG18 leaves stock `io_workers=3`; PG19 only bumps **max to 4**
 
 The class row is a **generic** size for any box in that RAM/CPU band. It is not the reference-host setup. Court, twilight, and siren each have a worker/gather pair tuned to **that machine's core count**, which is finer than XL can say (XL's PG19 row is "leave max at stock 8"). Host-chart re-runs and published peaks for those three use the per-host tune. New machines start from the class map until a sweep earns a tighter pair.
 
-**PG18 vs PG17:** earlier tuning hoped a sized AIO pool was the missing piece that kept PG18 from outscoring PG17 on this scan. Siren set **130** says otherwise for the seq-scan mark: PG17 with no worker pool posts selectr **13.8**, above PG18 stock **11.4** and PG18 tuned **9.5**. The pool's measured win on this box is CLUSTER (PG17 **8.4** vs PG19 tuned **12.5**), not the heap scan. **PG19** splits the knob into `io_min_workers` / `io_max_workers`: where PG18 would set a value, that becomes the max (or is omitted when stock max is already that number); min is half the sized max when above the stock floor (medium–xl → min 4, omit max).
+**PG18 vs PG17:** earlier tuning hoped a sized AIO pool was the missing piece that kept PG18 from outscoring PG17 on this scan. Siren set **130** says otherwise for the seq-scan mark: PG17 with no worker pool posts selectr **13.8**, above PG18 stock **11.4**. The remaining siren CLUSTER peaks are PG17 **8.4**, PG18 **10.2**, PG19 **10.6**. Gather-**16** tuned cells are not scores: those runs labeled gather **16** with `max_parallel_workers=8`. **PG19** splits the knob into `io_min_workers` / `io_max_workers`: where PG18 would set a value, that becomes the max (or is omitted when stock max is already that number); min is half the sized max when above the stock floor (medium–xl → min 4, omit max).
 
 **Scoring whether AIO worked / what to graph:** Ver/W/G charts from `submission` (`reports/cbc-vwg.py`) are the finished **I/O-worker trade-off map** on court / siren / twilight. They show the lab hitting the **drive upper limit** on synthetic seq scan (pre-AIO selectr near **14 GB/s** — siren **13.8**, twilight **13.1** — then dropping under the AIO worker path). Changes since then are **positive on the more important workloads** (VACUUM / CLUSTER and the write / R+W faces), even though they detune that synthetic scan case where the whole server is allowed to push a PCIe 5.0 SSD. There are far more hard, slow VACUUM and CLUSTER cases in the wild than ones that touch SSD read max — so the scan cliff is measured and stated, not the thing to optimize for. Use a **high-score** presentation: representative peak cells only; leave out low scores that look unrepresentative or cross-disk noise (e.g. siren **18/12/16** — dropped from the published Ver/W/G cut). **Give each version×pin enough tries for one clean fast cell** — distractions (TRIM state, thermal, leftover load, collector noise) make slow runs; they cannot fake a faster one. Soft repeats are expected; keep the good one. Mid-band cells (~**5 GB/s** class on write stages) are often **real**, not noise — park them to revisit; for **AIO / core-dev** right now the interesting cut is the **peak** numbers. Do not publish an AIO “win” from CLUSTER or OSM alone, and do not call the scan drop a mystery after CBC already measured it. **Siren PG18 fill-in (hands-on):** revisit **8/8** and **8/12** (and more runs as needed) to land a clean durable PG18 cell that can sit where that bad **12/16** point was excluded — not densifying the whole worker ladder again.
 
@@ -91,11 +91,11 @@ Court-transfer confirmation on x86/Fury — **done** (set **165**). Same cliff/p
 
 ## Host chart follow-ups
 
-A fair SELECT + CLUSTER chart needs the full CBC pipeline at scale **400**, durability **`replica` / `fsync=on`**, and the **per-host** worker/gather pair (core-count tune), not the generic XL class row. Siren already has this (set **124**: max 12 / gather 16). Two re-runs close the other hosts:
+A fair SELECT + CLUSTER chart needs the full CBC pipeline at scale **400**, durability **`replica` / `fsync=on`**, and the **per-host** worker/gather pair (core-count tune), not the generic XL class row. Siren’s remaining PG19 cell is stock set **125** (gather **8** / pool **8**). A gather-**16** rerun still needs the pool raised first.
 
 | Host | Set | Tune | selectr | CLUSTER |
 |------|-----|------|---------|---------|
-| **siren** | **124** | PG19 iomax 12 / gather 16 | **11.9** | **12.5** |
+| **siren** | **125** | PG19 stock iomax 8 / gather 8 | **11.8** | **10.6** |
 | **court** | **55** | PG18 iow 12 / gather 16 | **10.9** | **11.2** |
 | **twilight** | **172** | PG19 iomax 12 / iomin 6 / gather 8 | **10.9** | **9.2** |
 
@@ -105,19 +105,19 @@ All three are full CBC @ **400**, `replica` / `fsync=on`, per-host worker/gather
 
 Build a **major-version map** of CBC on one PCIe 5.0 box (9600X for now; 9950X later). Full CBC pipeline @ **400 GB**, same OS face (RA **2048**, `pgbent_tune`, coalescing off, trim). Score the usual stage peaks (especially `selectr` and `CLUSTER` total).
 
-**This matrix is one durability face:** high durability + **`replica`** (as in set 124). The hypercube shows up again if you take it seriously — each version×worker cell *should* also be crossed with the **four OSM durability faces** (and CBC is only the seq-scan/mark half of that diligence). Do not expand the immediate grid into that full product. The replica version map is done; decide which OSM faces are worth repeating per major.
+**This matrix is one durability face:** high durability + **`replica`**. The hypercube shows up again if you take it seriously — each version×worker cell *should* also be crossed with the **four OSM durability faces** (and CBC is only the seq-scan/mark half of that diligence). Do not expand the immediate grid into that full product. Remaining replica cells are stock PG19, stock PG18, and PG17; gather-**16** tuned cells still need a pool of at least **16**.
 
 | Cell | Version | Workers / gather | Status |
 |------|---------|------------------|--------|
-| A | **PG19 tuned** | `io_max_workers=12`, `io_min_workers=2` (as run), gather **16** | **Done** — set **124**. selectr ~11.9, CLUSTER total **12.5** |
-| B | **PG19 stock workers** | package `io_min=2` / `io_max=8`, gather **8** | **Done** — set **125**. selectr ~11.8; CLUSTER **10.6** |
-| C | **PG18 tuned** | `io_workers=12`, gather **16** | **Done** — set **128** (`replica`/`fsync=on`). select-max ~11.0; CLUSTER **11.4**. selectr did not crack the top 20 |
-| D | **PG18 stock workers** | `io_workers=3`, gather **8** | **Done** — set **129** (`replica`/`fsync=on`). selectr **11.4**, select-max ~11.2, CLUSTER **10.2** |
+| A | **PG19 tuned** | `io_max_workers=12`, gather **16**, pool **≥16** | **Open** — set **124** labeled gather **16** with pool **8** and was dropped |
+| B | **PG19 stock workers** | package `io_min=2` / `io_max=8`, gather **8** | **Done** — set **125**. selectr **11.8**; CLUSTER **10.6** |
+| C | **PG18 tuned** | `io_workers=12`, gather **16**, pool **≥16** | **Open** — set **128** labeled gather **16** with pool **8** and was dropped |
+| D | **PG18 stock workers** | `io_workers=3`, gather **8** | **Done** — set **129** (`replica`/`fsync=on`). selectr **11.4**, CLUSTER **10.2** |
 | E | **PG17** | no AIO worker pool — gather **8**, maintenance workers **2** (as run) | **Done** — set **130** (`replica`/`fsync=on`). selectr **13.8**, CLUSTER **8.4**. No second gather bump. |
 
-Fast-durability extras (not matrix cells): set **126** PG18 stock 3 / gather 8, `minimal`/`fsync=off` — select-max **12.0**, CLUSTER **11.4**; set **127** PG18 `io_workers=12` / gather 16, same fast face — select-max **11.6**, CLUSTER **10.9**. Writes look huge there because durability is off.
+Fast-durability extra that remains: set **126** PG18 stock 3 / gather 8, `minimal`/`fsync=off` — CLUSTER **11.1**. Set **127** (PG18 gather 16, fast face) was dropped with the other pool-8 gather-**16** runs.
 
-**Why this matrix:** A vs B isolates “did we need to size the PG19 pool?” — on selectr, no (both ~11.8–11.9); CLUSTER wants the tuned gather (**12.5** vs **10.6**). C vs D is the same shape on PG18: stock **3** already posts selectr **11.4**; sizing to **12** plus gather 16 lifts CLUSTER (**10.2** → **11.4**) and does not help the scan peaks. E is the pre-AIO baseline, and it splits the two stages: selectr **13.8** is the highest durable scan in the matrix (PG19 tuned is 11.9; PG17 was less CPU-busy, 67%, with a deeper queue, aqu 69), while CLUSTER **8.4** is the lowest (PG19 tuned **12.5** still tops that stage). Replica version map is complete.
+**Why this matrix:** A vs B still needs a real gather-**16** PG19 rerun with the pool raised. C vs D is the same hole on PG18. E is the pre-AIO baseline: selectr **13.8** is the highest remaining durable scan on this box, while CLUSTER **8.4** is the lowest. Replica version map is not complete until A and C land.
 
 **Majors going forward:** **PG17** stays as an active lab reference — it is the proof that Postgres can push a PCIe 5.0 drive to the seq-scan limit on this iron (set **130** selectr **13.8**). That path is deprecated and the release will go unsupported, but the cell is the ceiling marker. New knob sweeps and release work still target **PG19** (CLUSTER is the stage they have to move). **PG18** is not a regular farm densify track, but the published story needs a few clean durable cells: **siren** **8/8** and **8/12** (plus repeats) to replace the excluded **18/12/16** hole; **twilight** documents **18/3/8**, **18/8/8**, and maybe **18/8/12** so the Ver/W/G cut shows stock → XL-default → mild gather bump on the first calibration host.
 

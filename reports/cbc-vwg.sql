@@ -8,8 +8,8 @@
 -- Source filter: durable full CBC @ scale 400 (Complete Block Check batches).
 -- Peak pick: best selectr batch per server×Ver/W/G (high-score), keep that
 -- batch's cluster/vacuum. Read = max_read_mbps; cluster/vacuum = max(read,write).
--- High-score exclusions: siren 18/12/16 (bad tuning spot; selectr cliff is
--- noise). Siren will revisit PG18 8/8 and 8/12 (+ repeats) to fill that hole.
+-- High-score exclusions: siren gather-16 cells whose tests were removed
+-- because max_parallel_workers stayed 8. Court 18/12/16 remains.
 --
 --   psql -d results -f reports/cbc-vwg.sql
 
@@ -33,6 +33,7 @@ WITH base AS (
     AND wal_level = 'replica'
     AND fsync = 'on'
     AND script NOT LIKE '%iselect%'
+    AND server IN ('court', 'siren', 'twilight', 'mac')
 ),
 staged AS (
   SELECT
@@ -51,8 +52,6 @@ picked AS (
   FROM staged
   WHERE NOT (
     server = 'siren'
-    AND ver = 18
-    AND w = 12
     AND g = 16
   )
   ORDER BY server, ver, w NULLS FIRST, g, read_mbps DESC NULLS LAST

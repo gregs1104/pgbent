@@ -265,7 +265,7 @@ The NVIDIA P4242 copy holds the durable Ver/W/G ladder **16/-/8**, **18/3/8**, *
 
 ![CBC iso faces — R5 9600X (siren)]({{ '/images/cbc-iso-faces-siren.png' | relative_url }})
 
-The R5 9600X copy is the fuller parallel ladder on this assembly host, including PG17 **17/-/8** and PG19 **19/8/8** / **19/12/16**. The durability tax is again clearest on the write stages.
+The R5 9600X copy holds **17/-/8**, **18/3/8**, and **19/8/8**. Gather-**16** cells are gone from this copy: those sets labeled gather **16** while `max_parallel_workers` stayed **8**, so they never ran a 16-wide scan. The durability tax is again clearest on the write stages.
 
 ![CBC iso faces — i5-13600K (twilight)]({{ '/images/cbc-iso-faces-twilight.png' | relative_url }})
 
