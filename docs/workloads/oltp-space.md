@@ -269,7 +269,9 @@ The R5 9600X copy is the fuller parallel ladder on this assembly host, including
 
 ![CBC iso faces — i5-13600K (twilight)]({{ '/images/cbc-iso-faces-twilight.png' | relative_url }})
 
-The i5-13600K copy currently has two durable ticks, **17/-/8** and **19/12/8**. The empty `minimal/off` row is the durability face still absent from this database.
+The i5-13600K copy holds the full Ver/W/G ladder on both durability faces: **17/-/8**, **18/3/8**, **18/8/8**, **18/8/12**, **18/12/8**, **19/8/12**, **19/12/8**, **19/12/12**, and **19/12/16**. `selectr` peaks at **13.2** GB/s on **17/-/8**; the other cells sit mostly in the 10–11 GB/s band.
+
+This host re-proves the OSM result: durability barely moves the score. PG19 OSM is **4.78 h** fast and **5.03 h** durable. On the CBC grid, `replica`/`fsync=on` `VACUUM` leads `minimal`/`fsync=off` on every Ver/W/G tick, and `CLUSTER` leads on six of nine. Tick-to-tick spread on those stages is larger than the `fsync`+WAL gap. `selectr` stays within **0.2** GB/s across the two durability faces. The Fury G5 bench drives keep this write work in the same band either way.
 
 Regenerate: `MPLBACKEND=Agg .venv-graph/bin/python reports/cbc-iso-faces.py`
 

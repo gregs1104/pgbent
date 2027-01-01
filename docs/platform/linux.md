@@ -16,7 +16,7 @@ pgbent’s Linux hosts re-apply a small set of OS settings after every boot via 
 | CPU frequency governor | `performance` via `cpupower` | Avoid frequency scaling noise in timed runs |
 | Block device read-ahead | `blockdev --setra 4096` (→ `read_ahead_kb=2048`) | Buffered Postgres needs OS readahead; zero is a special case that starves miss paths |
 | NVMe interrupt coalescing | `nvme set-feature -f 8 -V 0` when `nvme-cli` is present | OEM defaults can hold every low-queue-depth read for 100 µs — see [NVMe coalescing]({{ '/platform/nvme-coalescing/' | relative_url }}) |
-| TRIM | `fstrim -av` | Keep SSD free space honest between OSM cycles (can take a long time on multi-TB drives) |
+| TRIM | `fstrim -av` | Keep SSD free space honest between OSM cycles. Hold time is drive-dependent — see [TRIM](#trim) |
 
 `pgbent_tune info` reports the current state without changing anything: CPU governor, per-device read-ahead, each NVMe drive's negotiated PCIe link (from sysfs), the physical to logical volume mapping (`lsblk`, plus LVM, device mapper and software RAID when present), and last — when permitted — `smartctl -i` drive identity and NVMe interrupt coalescing. Sysfs/`lsblk` need no root, so `util/pgbent_tune info` from a checkout works unprivileged; the script then probes whether it can query a block device and, if not, prints one note and skips the privileged tail. `benchwarmer` still calls the installed `sudo pgbent_tune info` so each test's `pg_settings.txt` gets the full report, but only when `/usr/local/bin/pgbent_tune` carries the `pgbent_tune-supports: info` marker — an older installed copy ignores arguments and would tune instead. After updating the repo copy, install it again on each host the way the script header describes.
 
@@ -51,6 +51,38 @@ Score drops by about a third. Most of the hit is **index build** (296→187); Re
 ## CPU governor
 
 Timed benchmark and power comparisons assume the CPUs stay in `performance`. Mixing governors across a grid is a common false regression.
+
+## TRIM
+
+pgbent’s Linux database filesystems are `ext4` mounted without the `discard` option. Deletes, including `dropdb`, free extents and leave TRIM for later. [`util/pgbent_tune`](https://github.com/gregs1104/pgbent/blob/main/util/pgbent_tune) then runs `fstrim -av`, and the weekly `fstrim.timer` does the same walk. CBC starts with that trim so leftover drive state stays out of the CTAS, index, and CLUSTER rates.
+
+The Linux bench hosts share that mount policy:
+
+| Host | Database filesystem | Mount options |
+|------|---------------------|---------------|
+| **twilight** | `/fury1` `ext4` | `rw,relatime,errors=remount-ro` |
+| **court** | `/` `ext4` | `rw,relatime,errors=remount-ro` |
+| **siren** | `/sk51` `ext4` | `rw,relatime,errors=remount-ro,stripe=256` |
+
+Twilight and court mount options were read live with `findmnt`. Siren’s options come from the `mount` dump that `benchwarmer` writes into each test’s `pg_settings.txt` (siren tests **3764–3766**).
+
+Hold time follows the drive. Court’s Samsung finishes `pgbent_tune` for about **1.5 TiB** in about a minute. Twilight’s Fury G5 holds the same size for about **6.5–7 minutes**. Weekly twilight `fstrim` of the three Fury mounts has taken **6–29 minutes** on the multi-TiB walks since October. Both drives advertise a **2 TiB** max discard (`/sys/block/nvme*/queue/discard_max_bytes`).
+
+### How the times were measured
+
+These are wall-clock spans from existing farm logs. `fstrim -v` reports the free space it issued discard for; that is usually the filesystem’s current free map, so a later pass can report nearly the same TiB again.
+
+| What | Source | How the span was taken |
+|------|--------|------------------------|
+| Court CBC prep, **1.5 TiB** in **62 s** | court `logs/pgbent.log` | `pgbent_tune start` `2027-01-01T01:27:34+0000` to `pgbent_tune done` `01:28:36`, with `/: 1.5 TiB … trimmed` on `/dev/nvme0n1p2` |
+| Twilight CBC prep, **1.5 TiB** in **6m22s** | twilight `logs/twilight-cbc-19-8-12.log` | `2026-12-13T15:51:59-0500` start to `15:58:21` done; `/fury1: 1.5 TiB` on `/dev/nvme0n1p1` |
+| Twilight CBC prep, **1.6 TiB** in **6m57s** | same log, **1h40m** later | `17:38:02` start to `17:44:59` done; `/fury1: 1.6 TiB` |
+| Twilight weekly walks, **6–29 min** | `journalctl -u fstrim.service` on twilight, 2026-10-12 through 2026-12-31 | systemd `Starting fstrim.service` to `Finished fstrim.service`. Shortest multi-TiB walk **6m21s** (24 Dec); longest **29m04s** (22 Oct). 7 Dec was a **39 s** leftover pass after the 6 Dec walk |
+| Weekly CPU time, a few seconds | same journal, `Consumed … CPU time` | e.g. **7.457 s** CPU on the 31 Dec **6m54s** walk |
+
+`pgbent_tune` also sets the governor, read-ahead, and NVMe coalescing before `fstrim -av`. Those steps take seconds; the minutes sit in `fstrim`. The results database does not store trim duration.
+
+A full page still needs `discard` toggled on twilight versus the rest of the Linux farm, and a filesystem other than `ext4` is a separate experiment. Those wait until the CBC baseline grid is solid.
 
 ## How this relates to Direct I/O / AIO
 

@@ -137,6 +137,7 @@ Shared idea: outer grid is **scale × concurrency**; each iso cube picks three o
 
 - [x] **New farm server onboarding (doc)** — [new-farm-server.md](../platform/new-farm-server.md) + `util/bootstrap-farm-host`; written while bringing **`super`** online (SSH done; results DB / NOPASSWD sudo still open)
 - [ ] **Darwin VACUUM ~1.7 GB/s ceiling (platform dissect)** — Abbey CBC VACUUM stuck ~**1.4–1.7 GB/s** while selectr ~**6 GB/s** and stripe CTAS/CLUSTER **beat** fabric writes (set **41** proved the disk). Same class as ClickBench slow-sort → [collation](../platform/collation.md): document and isolate as a **Darwin platform** concern, not a drive miss. Evidence + queue in [seq-scan-reads.md](seq-scan-reads.md) § Darwin / Mac CBC. Future home: `docs/platform/` Darwin sibling (or section under [darwin.md](../platform/darwin.md))
+- [ ] **Linux TRIM hold time** — summary now on [linux.md](../platform/linux.md) § TRIM. Full page after the CBC baseline: toggle `discard` on twilight vs the rest of the Linux farm; a non-`ext4` filesystem is a separate experiment.
 
 ### Basic log format
 
